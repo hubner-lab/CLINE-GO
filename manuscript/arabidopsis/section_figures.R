@@ -35,6 +35,17 @@
 # No random-draw comparison and no climate distance in the final figures (user, 2026-11-15).
 # Colours: theme_clinego.R's constants; Okabe-Ito for categories, the map gradient for garden BIO1.
 # Run from the repo root, in the image.
+#
+# Revision of 2026-11-17 (the manuscript's terms), the only figures this script now writes:
+#   Rscript manuscript/arabidopsis/section_figures.R [project] [out_dir]
+#     (out_dir default ANALYSIS/<project>/section/revision_2026-11/figures; the renders of 2026-11-15 in
+#     section/figures/ and its drafts stay as they are, and the drafts are not redrawn)
+# writes main_arabidopsis and main_panel_a to main_panel_d, s_rho_scale_all and s_agreement. Relabels: set labels
+# "1/3 set", "2/3 set", "3/3 set", "LFMM2 set"; "RDA-based offset"; in panel b LFMM2, BIO1 ... BIO19 and RDA for
+# climate_multivariate; panel a without its subtitles. Panel b marks GrENE-net's 22 parallel-selection blocks
+# (data/arabidopsis1135/lists/grenenet_blocks.tsv) as dashed lines across both halves at each block's middle, with
+# their own key, in place of the classic genes' lines and labels. s_cost is unchanged and not rewritten;
+# s_ld_decay is relabelled by ld_decay_relabel.R.
 
 suppressPackageStartupMessages({
   library(data.table)
@@ -48,21 +59,24 @@ source(here("scripts", "R", "utils", "theme_clinego.R"))
 
 args <- commandArgs(trailingOnly = TRUE)
 project <- if (length(args) >= 1L) args[1] else "Arabidopsis1135it3"
+final_dir <- if (length(args) >= 2L) args[2] else here("ANALYSIS", project, "section", "revision_2026-11", "figures")
+if (!dir.exists(final_dir)) stop("no output folder ", final_dir)
 offset_dir <- here("ANALYSIS", "Arabidopsis1135", "offset", project)
 draft_dir <- here("ANALYSIS", project, "section", "figures", "drafts")
-dir.create(draft_dir, recursive = TRUE, showWarnings = FALSE)
+redraw_drafts <- FALSE   # the drafts of 2026-11-15 were reviewed; the revision writes none
 
 method_label <- c(gradient_forest = "Gradient Forest", geometric_offset = "Geometric offset",
-                  rda_offset = "RDA offset")
+                  rda_offset = "RDA-based offset")
 set_order <- c("gea.union", "gea.emmax", "gea.lfmm", "gea.rda", "gea.two_of_three", "gea.three_of_three")
-set_label <- c(gea.union = "union set", gea.emmax = "EMMAX set", gea.lfmm = "LFMM set", gea.rda = "RDA set",
-               gea.two_of_three = "2-of-3 set", gea.three_of_three = "3-of-3 set")
+set_label <- c(gea.union = "1/3 set", gea.emmax = "EMMAX set", gea.lfmm = "LFMM2 set", gea.rda = "RDA set",
+               gea.two_of_three = "2/3 set", gea.three_of_three = "3/3 set")
 draw_pattern <- "^random\\.(.+)\\.([0-9]+)$"
 experiment_colors <- c("Trained on GrENE-net's evolved populations" = CLINEGO_CATEGORICAL[1],
                        "No GrENE-net data" = CLINEGO_CATEGORICAL[5])
 out_of_range <- c(26L, 60L)
 
 save_draft <- function(stem, plot, w, h) {
+  if (!redraw_drafts) return(invisible(NULL))
   clinego_save_both(file.path(draft_dir, stem), plot, w = w, h = h, dpi = 200)
   message("wrote ", stem)
 }
@@ -293,14 +307,15 @@ main <- (p_map + labs(tag = "a") | raster_panel(miami, "b")) /
   (p_rho + labs(tag = "c") | ((p_l3a + labs(tag = "d")) / (p_l3b + labs(tag = "e")))) /
   (p_garden + labs(tag = "f") | p_survival + labs(tag = "g")) +
   plot_layout(heights = c(0.55, 1.1, 0.75))
-ggsave(file.path(draft_dir, "main_assembled.png"), main, width = 24, height = 20, dpi = 120)
-message("wrote main_assembled")
+if (redraw_drafts) {
+  ggsave(file.path(draft_dir, "main_assembled.png"), main, width = 24, height = 20, dpi = 120)
+  message("wrote main_assembled")
+}
 
 # Final figures, after the user's review of 2026-11-15 ------------------------------------------------
 # The idea to carry: offsets from public data only predict garden fitness at a level close to GrENE-net's own
 # offset and follow it garden by garden. No random draws and no climate distance here.
 
-final_dir <- here("ANALYSIS", project, "section", "figures")
 save_final <- function(stem, plot, w, h) {
   clinego_save_both(file.path(final_dir, stem), plot, w = w, h = h, dpi = 300)
   message("wrote final ", stem)
@@ -312,7 +327,7 @@ level_label <- c(
   grene.genomic_offset = "Genomic offset",
   ours.gradient_forest.gea.union = "Gradient Forest",
   ours.geometric_offset.gea.union = "Geometric offset",
-  ours.rda_offset.gea.union = "RDA offset")
+  ours.rda_offset.gea.union = "RDA-based offset")
 
 # a: the design map, with Europe enlarged beside it.
 europe <- list(x = c(-11, 31), y = c(35.5, 62))
@@ -342,21 +357,20 @@ p_world <- ggplot() +
   scale_colour_manual(values = cluster_colours, name = NULL) +
   guides(colour = guide_legend(nrow = 2, override.aes = list(size = 2.2))) +
   coord_quickmap(xlim = xlim, ylim = ylim, expand = FALSE) +
-  labs(x = NULL, y = NULL, tag = "a",
-       subtitle = sprintf("sNMF K = %d; outlined: GrENE-net founders (%d); triangles: the 30 gardens", k_best,
-                          points[founder == TRUE, .N])) +
+  labs(x = NULL, y = NULL, tag = "a") +
   theme_clinego(base_size = 9)
 p_europe <- ggplot() +
   map_layers(land_eu, garden_xy[in_europe == TRUE], 2.5) +
   scale_colour_manual(values = cluster_colours, guide = "none") +
   coord_quickmap(xlim = europe$x, ylim = europe$y, expand = FALSE) +
-  labs(x = NULL, y = NULL, subtitle = "Europe, enlarged") +
+  labs(x = NULL, y = NULL) +
   theme_clinego(base_size = 9) +
   theme(panel.border = element_rect(colour = CLINEGO_THRESHOLD, fill = NA, linewidth = 0.6))
 row_map <- (p_world | p_europe) + plot_layout(widths = c(2.3, 1))
 
 # b: the Miami on the pipeline's own background cloud (the PNG and overlay coordinates the app uses), with the
-# significant calls on top and the classic genes the scans found marked by dashed lines.
+# significant calls on top and GrENE-net's 22 parallel-selection blocks as dashed lines across both halves (the
+# revision of 2026-11-17: they replace the classic genes' lines, so the eye reads GEA and GWAS signal at each block).
 miami_dir <- here("ANALYSIS", project, "figures", "miami_rda_second")
 coords <- jsonlite::fromJSON(file.path(miami_dir, sprintf("miami_combined_K%d_coords.json", k_best)))
 background <- png::readPNG(file.path(miami_dir, sprintf("miami_combined_K%d_background.png", k_best)))
@@ -377,30 +391,37 @@ traits <- c(coords$gea_traits, coords$gwas_traits)
 method_shapes <- c(EMMAX = 16, LFMM = 17, RDA = 15, BLINK = 18)   # get_method_shapes()'s order (manhattan_utils.R)
 sig[, trait := factor(trait, levels = traits)]
 sig[, method := factor(method, levels = names(method_shapes))]
-found_genes <- c("FT", "FRI", "FLC", "DOG1")
-classic <- fread(here("data", "arabidopsis1135", "lists", "classic_genes.tsv"), colClasses = c(chr = "character"))
-genes <- classic[label %in% found_genes][, x := (start + end) / 2 + chr_offsets[chr]]
-if (nrow(genes) != length(found_genes)) stop("a classic gene is missing from classic_genes.tsv")
 chr_mid <- chr_offsets + unlist(coords$chr_lengths)[names(chr_offsets)] / 2
+# GrENE-net's parallel-selection blocks: one dashed line across both halves at each block's middle.
+blocks <- fread(here("data", "arabidopsis1135", "lists", "grenenet_blocks.tsv"), colClasses = c(chr = "character"))
+blocks[, x := (start + end) / 2 + chr_offsets[chr]]
+if (nrow(blocks) != 22L || anyNA(blocks$x)) stop("the 22 GrENE-net blocks do not all lie on the Miami's chromosomes")
+block_key <- "GrENE-net block"
+# The manuscript's names: LFMM2, BIO1 ... BIO19, RDA for the multivariate predictor.
+trait_names <- function(x) sub("^climate_multivariate$", "RDA", sub("^bio_([0-9]+)$", "BIO\\1", x))
+method_names <- c(EMMAX = "EMMAX", LFMM = "LFMM2", RDA = "RDA", BLINK = "BLINK")
 p_miami <- ggplot() +
   annotation_raster(background, xmin = coords$x_range[1], xmax = coords$x_range[2],
                     ymin = coords$y_range[1], ymax = coords$y_range[2], interpolate = TRUE) +
   geom_hline(yintercept = c(coords$gea_threshold_y, coords$gwas_threshold_y), colour = CLINEGO_SIGNIFICANCE,
              linetype = "dashed", linewidth = 0.3) +
-  geom_vline(data = genes, aes(xintercept = x), linetype = "22", colour = "grey15", linewidth = 0.4) +
+  geom_vline(data = blocks, aes(xintercept = x, linetype = block_key), colour = "grey15", linewidth = 0.35,
+             key_glyph = "vline") +
   geom_point(data = sig, aes(x, y, colour = trait, shape = method), size = 1.4) +
-  geom_label(data = genes, aes(x = x, y = coords$y_range[2] * 0.9, label = label), fontface = "italic",
-             size = 3, label.size = 0, fill = "white", alpha = 0.9, label.padding = unit(0.12, "lines")) +
   annotate("text", x = coords$x_range[1] + diff(coords$x_range) * 0.008, y = coords$y_range[2] * 0.98,
            label = "GEA", hjust = 0, vjust = 1, fontface = "bold", size = 3, colour = CLINEGO_COL$fg) +
   annotate("text", x = coords$x_range[1] + diff(coords$x_range) * 0.008, y = coords$y_range[1] * 0.98,
            label = "GWAS", hjust = 0, vjust = 0, fontface = "bold", size = 3, colour = CLINEGO_COL$fg) +
   scale_x_continuous(breaks = chr_mid, labels = names(chr_offsets), limits = coords$x_range, expand = c(0, 0)) +
   scale_y_continuous(limits = coords$y_range, labels = function(v) abs(v), expand = c(0, 0)) +
-  scale_colour_manual(values = clinego_trait_colors(traits), limits = traits, name = "Predictor or trait") +
-  scale_shape_manual(values = method_shapes, limits = names(method_shapes), name = "Method") +
+  scale_colour_manual(values = clinego_trait_colors(traits), limits = traits, labels = trait_names,
+                      name = "Predictor or trait") +
+  scale_shape_manual(values = method_shapes, limits = names(method_shapes),
+                     labels = method_names[names(method_shapes)], name = "Method") +
+  scale_linetype_manual(values = setNames("dashed", block_key), name = NULL) +
   guides(colour = guide_legend(nrow = 3, override.aes = list(size = 1.8), order = 2),
-         shape = guide_legend(nrow = 2, override.aes = list(size = 1.8), order = 1)) +
+         shape = guide_legend(nrow = 2, override.aes = list(size = 1.8), order = 1),
+         linetype = guide_legend(order = 3)) +
   labs(x = "Chromosome", y = expression(-log[10](italic(p)))) +
   theme_clinego(base_size = 9) +
   # Wider than the background's own 4200 x 2400 px (aspect 0.571), so the panel spans the joint figure; the
@@ -510,10 +531,5 @@ save_final("s_agreement", p_agree_methods, w = 11, h = 4)
 # The garden survival test (survival_eval.R) has no final figure: the user dropped it on 2026-11-15. The text
 # says that CLINE-GO's offset agrees with GrENE-net's, whose link to survival their Fig. S66 shows.
 
-# Supplement c, d: LD decay (the pipeline's plot) and cost.
-save_final("s_cost", p_cost, w = 11, h = 5.5)
-ld_stem <- here(paste0(project, "_results"), "Structure", "plots", "ld_decay", "ld_decay_genome_wide")
-copied <- c(file.copy(paste0(ld_stem, ".png"), file.path(final_dir, "s_ld_decay.png"), overwrite = TRUE),
-            file.copy(paste0(ld_stem, ".svg"), file.path(final_dir, "s_ld_decay.svg"), overwrite = TRUE))
-if (!all(copied)) stop("could not copy the LD decay plot")
-message("copied s_ld_decay")
+# Supplement c, d: LD decay (the pipeline's plot) and cost. The revision of 2026-11-17 leaves s_cost as it was
+# rendered on 2026-11-15 and relabels the LD decay plot with ld_decay_relabel.R, so neither is written here.
