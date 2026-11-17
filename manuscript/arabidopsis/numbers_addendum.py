@@ -252,6 +252,35 @@ adequacy_file = f"{RES}/climate/tables/present/design_adequacy.tsv"
 adequacy = {r["metric"]: r["value"] for r in read(adequacy_file)}
 put("d.sites", adequacy["n_sites"], adequacy_file, "metric n_sites (30-arc-second cells)")
 put("d.singleton_sites", adequacy["n_singleton_sites"], adequacy_file, "metric n_singleton_sites (one accession)")
+metadata_file = f"{RES}/Processing/tables/metadata.tsv"
+per_site = {}
+for r in read(metadata_file):
+    per_site[r["site"]] = per_site.get(r["site"], 0) + 1
+put("d.sites_two", sum(1 for n in per_site.values() if n == 2), metadata_file, "sites holding two accessions")
+put("d.site_max", max(per_site.values()), metadata_file, "accessions at the largest site")
+
+# The structure figure (revision_figures.R): runs, Tracy-Widom, PCA shares, cluster sizes.
+ce_files = sorted((ROOT / RES / "PreStructure" / "tables").glob("cross_entropy_K*-*.tsv"))
+if len(ce_files) != 1:
+    stop(f"expected one cross-entropy table, found {len(ce_files)}")
+ce_file = str(ce_files[0].relative_to(ROOT))
+ce = read(ce_file)
+runs_per_k = {r["K"] for r in ce}
+put("d.ce_runs", f"{len(ce) // len(runs_per_k)} per K, {len(ce)} in all", ce_file, "rows per K and rows")
+tw_file = f"{RES}/PreStructure/tables/tracy_widom.tsv"
+tw = read(tw_file)
+first_ns = next(r for r in tw if r["tw_pvalue"] in ("", "NA") or float(r["tw_pvalue"]) >= 0.05)
+put("d.tw_first_ns", f"{first_ns['axis']} (p {float(first_ns['tw_pvalue']):.3f})", tw_file,
+    "first axis with tw_pvalue at or above 0.05")
+for r in tw[:4]:
+    put(f"d.pc{r['axis']}_var", f"{100 * float(r['variance_fraction']):.1f} %", tw_file,
+        f"axis {r['axis']}, column variance_fraction x 100")
+k_best = config_value("sNMF.k_best")
+clusters_file = f"ANALYSIS/{PROJECT}/k_evidence/clusters.tsv"
+sizes = sorted(((r["cluster"], int(r["n_main"])) for r in read(clusters_file) if r["K"] == k_best),
+               key=lambda x: -x[1])
+put(f"d.k{k_best}_sizes", ", ".join(f"{c} {n}" for c, n in sizes), clusters_file,
+    f"K {k_best}, column n_main (accessions whose largest ancestry share is the cluster), descending")
 
 # p. The seven predictors -----------------------------------------------------------------------------------------
 predictors = config_value("PreGEA.predictors").split(",")
@@ -276,7 +305,7 @@ put("p.cfg_collinearity_r", f"{float(config_value('PreGEA.Advanced.collinearity_
 put("p.cfg_vif_max", f"{float(config_value('PreGEA.Advanced.vif_max')):g}", CONFIG, "PreGEA.Advanced.vif_max")
 design = "docs/design/arabidopsis-1001g.md"
 cell = line_of(design, 99, "max |r| 0.54, VIF не больше 4.1")
-put("p.design_max_r", "0.54", design, f"{cell}: the set at design time, on 969 accessions")
+put("p.design_max_r", "0.54", design, f"{cell}: the set at design time (the line names no sample set)")
 put("p.design_max_vif", "4.1", design, cell)
 put("p.design_eight_vif", "6.6", design, line_of(design, 99, "он дал бы 8 предикторов с VIF до 6.6"))
 
@@ -309,8 +338,7 @@ put("gn.founders", len(founders), founders_file, "rows")
 put("gn.founders_paper", "231", PAPER, line_of(PAPER, 230, "founder genotypes: 231 A. thaliana accessions"))
 in_metadata = {f["sample"] for f in founders if f["in_metadata"] == "TRUE"}
 put("gn.founders_in_metadata", len(in_metadata), founders_file, "in_metadata TRUE")
-metadata_file = f"{RES}/Processing/tables/metadata.tsv"
-kept = {r["sample"] for r in read(metadata_file)}
+kept ={r["sample"] for r in read(metadata_file)}
 put("gn.founders_kept", len(in_metadata & kept), f"{founders_file} and {metadata_file}",
     "founders with in_metadata TRUE among the project's accessions")
 put("gn.trays", "12", PAPER, line_of(PAPER, 222, "At each location, 12 inde-"))
