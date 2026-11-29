@@ -26,8 +26,9 @@ its own (Python + scipy; none of the R scorers), reading what the runs wrote:
             under this script's own mapping of set and offset-method names.
 
 Writes <out>/lfmm_check.tsv (check, landscape, n, n_agree, max_abs_diff, note), the per-replicate
-tables under <out>/lfmm_check_details/, and the drawn replicates. Exit 0 whatever it finds: the
-summary is the result.
+tables under <out>/lfmm_check_details/, and the drawn replicates. Exit 0 whatever the checks find: the
+summary is the result. Exit 1, with nothing written, when a seed's tree or log folder is missing or a
+tree holds other than one p-value table per method (added 2026-11-29: the trees moved on 2026-11-26).
 Usage: python3 -I benchmarks/mvp_land_lfmm_check.py [--procs 8] [--part sets,fitted,accuracy,labels]
 """
 import argparse
@@ -56,10 +57,12 @@ LANDS = {
                       logs=f"{ROOT}/_archive/mvp_ssclines/logs/MVP{{s}}hd_logs"),
     "SS-Mtn": dict(seeds=f"{ROOT}/work/mvp_land/seeds_ssmtn.txt", off=f"{EVAL}/offset15_ssmtn",
                    rank=f"{EVAL}/figures_land_ssmtn_offset15_ssmtn/rank/rank_long.tsv",
-                   tree=f"{ROOT}/MVP{{s}}hd_results", logs=f"{ROOT}/MVP{{s}}hd_logs"),
+                   tree=f"{ROOT}/_archive/mvp_landscapes/results/MVP{{s}}hd_results",
+                   logs=f"{ROOT}/_archive/mvp_landscapes/logs/MVP{{s}}hd_logs"),
     "Est-Clines": dict(seeds=f"{ROOT}/work/mvp_land/seeds_estclines.txt", off=f"{EVAL}/offset15_estclines",
                        rank=f"{EVAL}/figures_land_estclines_offset15_estclines/rank/rank_long.tsv",
-                       tree=f"{ROOT}/MVP{{s}}hd_results", logs=f"{ROOT}/MVP{{s}}hd_logs"),
+                       tree=f"{ROOT}/_archive/mvp_landscapes/results/MVP{{s}}hd_results",
+                       logs=f"{ROOT}/_archive/mvp_landscapes/logs/MVP{{s}}hd_logs"),
 }
 # set folder -> rank_long `panel`; offset folder -> rank_long `engine`; offset folder -> method_label
 PANEL = {"solo_lfmm": "LFMM", "solo_emmax": "EMMAX", "solo_rda": "RDA", "union": "1/3 methods",
@@ -95,9 +98,8 @@ def check_sets(job):
     rows = []
     for meth, (setname, cols, share) in RULE.items():
         fs = [f for f in glob.glob(f"{tree}/GEA/tables/methods/{meth}/{meth}_pvalues_K*.tsv") if "_sig_" not in f]
-        if len(fs) != 1:
-            rows.append(dict(landscape=land, seed=s, method=meth, status=f"{len(fs)} p tables"))
-            continue
+        if len(fs) != 1:  # RuntimeError: the pool hands it to main(); a SystemExit would kill the worker and hang
+            raise RuntimeError(f"{tree}: {len(fs)} {meth} p-value tables, expected 1")
         k_file = int(re.search(r"_K(\d+)\.tsv$", fs[0]).group(1))
         pv = pd.read_csv(fs[0], sep="\t", dtype={"SNPID": str, "chr": str})
         want = np.zeros(len(pv), dtype=bool)
@@ -214,12 +216,29 @@ def summary_row(check, land, n, n_agree, max_abs_diff, note):
     return dict(check=check, landscape=land, n=n, n_agree=n_agree, max_abs_diff=max_abs_diff, note=note)
 
 
+def missing_folders(parts):
+    """Every tree (and, for `fitted`, its maladaptation log folder) that is not there, and how many were looked for.
+    Checked before anything is written: a missing tree means the trees moved (as on 2026-11-26), and check_fitted
+    would otherwise read it as sets without offset records."""
+    need = []
+    for L in LANDS:
+        for s in seeds_of(L):
+            if {"sets", "fitted", "accuracy"} & set(parts):
+                need.append(LANDS[L]["tree"].format(s=s))
+            if "fitted" in parts:
+                need.append(LANDS[L]["logs"].format(s=s) + "/maladaptation")
+    return [p for p in need if not os.path.isdir(p)], len(need)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--procs", type=int, default=8)
     ap.add_argument("--part", default="sets,fitted,accuracy,labels")
     a = ap.parse_args()
     parts = a.part.split(",")
+    miss, n_need = missing_folders(parts)
+    if miss:
+        raise SystemExit(f"{len(miss)} of {n_need} tree or log folders missing, e.g. {miss[0]}; nothing written")
     os.makedirs(DET, exist_ok=True)
     man = pd.read_csv(f"{ROOT}/benchmarks/mvp_seeds.tsv", sep="\t", dtype={"seed": str}).set_index("seed")
     summ = []
