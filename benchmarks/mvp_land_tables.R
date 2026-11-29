@@ -36,6 +36,10 @@
 #   are gone (2026-11-08); the permutation draws are unchanged, so the omnibus k and p reproduce the 2026-11-07 run.
 # ORDER: rows and figures use one order, fewest replicates in ranks 4-6 over the 1,800, median of the three
 #   offset methods; computed here and asserted against the laptop's. Permutation work keeps RULES order.
+# TREES: the SS-Mtn and Est-Clines RDA diagnostics of t_replicates come from the hdrc trees in the slim archive
+#   _archive/mvp_landscapes/results/ (moved there from the repo root on 2026-11-26). Each seed's one
+#   RDA_diagnostics_K*.tsv is checked as soon as the seeds are read, so a missing tree stops the script before
+#   any table is written.
 #
 # Usage: OUT_DIR=<dir> REF_DIR=<published t_*.tsv> Rscript benchmarks/mvp_land_tables.R
 # =============================================================================
@@ -80,6 +84,8 @@ SEL_LAB <- c("equal-S" = "equal selection", "unequal-S" = "unequal selection")
 rd <- function(...) fread(file.path(...), colClasses = c(seed = "character"))
 man <- rd(ROOT, "benchmarks/mvp_seeds.tsv")
 LDW <- rd(ROOT, "work/mvp_land/ld_window_by_replicate.tsv")
+LAND_TREES <- file.path(ROOT, "_archive/mvp_landscapes/results")   # SS-Mtn and Est-Clines trees, archived 2026-11-26
+hdrc_diag <- function(s) Sys.glob(file.path(LAND_TREES, sprintf("MVP%shdrc_results/GEA/tables/methods/RDA/RDA_diagnostics_K*.tsv", s)))
 fac <- function(D) {
     D[, arch := factor(arch, levels = ARCH_LABELS)]
     if ("regime" %in% names(D)) D[, regime := factor(regime, levels = c("equal-S", "unequal-S"))]
@@ -110,6 +116,12 @@ for (i in seq_len(nrow(LANDS))) {
 }
 RL <- rbindlist(RL); DET <- rbindlist(DET); OFF <- rbindlist(OFF); TESTED <- rbindlist(TESTED)
 stopifnot(!anyDuplicated(unlist(SEEDS_OF)), uniqueN(RL$seed) == 1800L)
+# t_replicates (vif_hdrc) reads one hdrc RDA_diagnostics_K*.tsv per SS-Mtn and Est-Clines seed: all checked before any write
+N_DIAG <- vapply(c(SEEDS_OF[["SS-Mtn"]], SEEDS_OF[["Est-Clines"]]), function(s) length(hdrc_diag(s)), 0L)
+if (any(N_DIAG != 1L))
+    stop(sprintf(paste("%d of %d SS-Mtn and Est-Clines seeds do not have exactly one hdrc RDA_diagnostics_K*.tsv under %s",
+                       "(%d have none, %d more than one); nothing written"),
+                 sum(N_DIAG != 1L), length(N_DIAG), LAND_TREES, sum(N_DIAG == 0L), sum(N_DIAG > 1L)), call. = FALSE)
 # tie groups found from the ranks are the ties of the raw accuracies (closeout, SIM:552, 562-564)
 RL[, key := fifelse(empty, -Inf, accuracy)]
 RL[, g_key := .GRP, by = .(seed, engine, key)][, g_rank := .GRP, by = .(seed, engine, rank)]
@@ -412,7 +424,7 @@ REPS <- merge(REPS, KT, by = "seed")
 stopifnot(all(REPS$k_best >= 2L), all(REPS[K_authors >= 2L, k_best == K_authors]), all(REPS[K_authors < 2L, k_best == 2L]))
 REPS <- merge(REPS, LDW[, .(seed, ld_bp = clumping_distance_bp, distance_source)], by = "seed")
 vif_hdrc <- function(s) {
-    f <- Sys.glob(file.path(ROOT, sprintf("MVP%shdrc_results/GEA/tables/methods/RDA/RDA_diagnostics_K*.tsv", s)))
+    f <- hdrc_diag(s)
     stopifnot(length(f) == 1L)
     x <- readLines(f, warn = FALSE)
     val <- function(k) sub(paste0("^", k, "\t"), "", grep(paste0("^", k, "\t"), x, value = TRUE))
