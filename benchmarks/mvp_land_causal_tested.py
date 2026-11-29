@@ -7,7 +7,8 @@ Methods says every causal locus with a MAF of at least 0.01 is among the tested 
                  scorer reads) and the manifest's n_causal_maf01 (benchmarks/mvp_seeds.tsv)
   tested SNPs  = the (chr, pos) rows of the replicate's GEA p-value tables with a p-value in some trait column. LFMM,
                  EMMAX and RDA must test the same SNPs (asserted), so one set per replicate.
-Trees: SS-Mtn and Est-Clines MVP<seed>hd_results at the repo root; SS-Clines (control) _archive/mvp_ssclines/results/.
+Trees: SS-Mtn and Est-Clines MVP<seed>hd_results in _archive/mvp_landscapes/results/ (moved from the repo root on
+2026-11-26); SS-Clines (control) _archive/mvp_ssclines/results/.
 Host python, stdlib only. Read-only on every tree; writes OUT (default benchmarks/mvp_eval/landscape_ms/data_s1_2026-11)
 causal_tested.tsv and causal_tested_missing.tsv (one row per missing locus, empty when none).
 Run from the repo root:  python3 -I benchmarks/mvp_land_causal_tested.py [OUT]
@@ -45,7 +46,7 @@ def tree(land, s):
                sorted(glob.glob(f"_archive/mvp_ssclines/results/MVP{s}_c1_results"))
         assert cand, f"no SS-Clines tree for {s}"
         return cand[0]
-    return f"MVP{s}hd_results"
+    return f"_archive/mvp_landscapes/results/MVP{s}hd_results"
 
 
 def tested(t, s):

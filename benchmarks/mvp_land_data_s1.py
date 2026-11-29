@@ -23,6 +23,9 @@ SS-Clines is checked, not rewritten: the published simulation/ files (work/ld_wi
 bundle the laptop hash-checked into its pack) must match their sha256 list, and today's SS-Clines configurations
 (_archive/mvp_ssclines/configs/) must render to them byte for byte.
 
+The SS-Mtn and Est-Clines configs and trees are read from _archive/mvp_landscapes/{configs,results}/ (LAND_ARCH),
+where they moved from the repo root on 2026-11-26. The run logs stay in the repo root's .snakemake/log/.
+
 Writes OUT/simulation_ssmtn/, OUT/simulation_estclines/ and OUT/manifest.tsv (refuses existing folders) and
 OUT/checks/data_s1_check.tsv. Run from the repo root:  python3 -I benchmarks/mvp_land_data_s1.py
 """
@@ -41,7 +44,8 @@ assert os.path.isfile(os.path.join(ROOT, "Snakefile")), "run from the repo root"
 OUT = "benchmarks/mvp_eval/landscape_ms/data_s1_2026-11"
 PUB = "work/ld_window_lab/results/phase8/data_s1"
 ARCH = "_archive/mvp_ssclines/configs"
-LANDS = {"ssmtn": "SS-Mtn", "estclines": "Est-Clines"}
+LAND_ARCH = "_archive/mvp_landscapes"
+LANDS ={"ssmtn": "SS-Mtn", "estclines": "Est-Clines"}
 K_LINES = ("k_best", "n_pcs", "K", "condition_pcs")
 CMD_RE = re.compile(r"Command: (.*?)\n(?:.*\n){0,8}?\s*Config MD5: ([0-9a-f]{32})")
 CHECKS = []
@@ -216,7 +220,7 @@ for land, name in LANDS.items():
     n_backup = 0
     for s in SEEDS[land]:
         for sfx in FAM:
-            p = f"config_MVP{s}{sfx}.yaml"
+            p = f"{LAND_ARCH}/configs/config_MVP{s}{sfx}.yaml"
             TXT[(s, sfx)] = open(p).read()
             DATA[(s, sfx)] = yaml.safe_load(TXT[(s, sfx)])
         hd, rc, sw = DATA[(s, "hd")], DATA[(s, "hdrc")], DATA[(s, "hd_sweep")]
@@ -240,7 +244,7 @@ for land, name in LANDS.items():
         declared = cd == 619
         # ---- the distance as used
         used = set()
-        sets = sorted(glob.glob(f"MVP{s}hd_results/_intermediate/snp_sets/gea.*/snp_set.yaml"))
+        sets = sorted(glob.glob(f"{LAND_ARCH}/results/MVP{s}hd_results/_intermediate/snp_sets/gea.*/snp_set.yaml"))
         assert len(sets) == 6, (s, sets)
         for y in sets:
             d = load(y)
@@ -254,11 +258,11 @@ for land, name in LANDS.items():
         if declared:
             assert used == 619
         else:
-            with open(f"MVP{s}hd_results/Structure/tables/ld_decay_half_distances.tsv", newline="") as f:
-                ga = [r for r in csv.DictReader(f, delimiter="\t") if r["group"] == "All" and r["scope"] == "genome_wide"]
+            with open(f"{LAND_ARCH}/results/MVP{s}hd_results/Structure/tables/ld_decay_half_distances.tsv", newline="") as f:
+                ga =[r for r in csv.DictReader(f, delimiter="\t") if r["group"] == "All" and r["scope"] == "genome_wide"]
             assert len(ga) == 1 and int(float(ga[0]["decay_critical_bp"])) == used, (s, ga, used)
-        with open(f"MVP{s}hd_results/Structure/tables/ld_decay_half_distances.tsv", "rb") as f1, \
-                open(f"MVP{s}hdrc_results/Structure/tables/ld_decay_half_distances.tsv", "rb") as f2:
+        with open(f"{LAND_ARCH}/results/MVP{s}hd_results/Structure/tables/ld_decay_half_distances.tsv", "rb") as f1, \
+                open(f"{LAND_ARCH}/results/MVP{s}hdrc_results/Structure/tables/ld_decay_half_distances.tsv", "rb") as f2:
             assert f1.read() == f2.read(), f"{s}: hdrc's LD-decay table differs from hd's"   # hdrc's gea ran its own
         REPS[land][s] = dict(k_best=k, k_authors=ka, k_end=kend, clumping_distance=cd, ld_distance_bp=used,
                              distance_source=w["distance_source"], declared_619="yes" if declared else "no")
