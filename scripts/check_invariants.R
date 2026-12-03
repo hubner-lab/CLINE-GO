@@ -234,14 +234,20 @@ if (!is.null(pairwise) && all(c("trait_a", "source_a", "trait_b", "source_b") %i
     }
 }
 
-# Genetic offsets, one table per (method, run) cell.
+# Genetic offsets, one table per (method, run, scenario) cell: {method}/{run}/{scenario}/ since
+# offsets became per scenario, {method}/{run}/ in a tree written before that. The old glob
+# looked only one level deep and so checked no offset table of a scenario-layout tree.
+mala_tables <- file.path(RESULTS_DIR, "Maladaptation", "tables")
+mala_label <- function(f) file.path("Maladaptation", substring(f, nchar(mala_tables) + 2L))
+mala_glob <- function(name) {
+    c(Sys.glob(file.path(mala_tables, "*", "*", name)),
+      Sys.glob(file.path(mala_tables, "*", "*", "*", name)))
+}
 meta <- read_tsv(file.path(RESULTS_DIR, "Processing", "tables", "metadata.tsv"))
-for (f in Sys.glob(file.path(RESULTS_DIR, "Maladaptation", "tables", "*", "*",
-                             "genetic_offset_site.tsv"))) {
+for (f in mala_glob("genetic_offset_site.tsv")) {
     tb <- read_tsv(f)
     if (is.null(tb)) next
-    label <- file.path("Maladaptation", basename(dirname(dirname(f))),
-                       basename(dirname(f)), "genetic_offset_site.tsv")
+    label <- mala_label(f)
     add(check_offsets_table(tb, "genetic_offset", label))
     # No offset may be reported for a site the run does not have.
     if (!is.null(meta) && "site" %in% names(meta) && "site" %in% names(tb)) {
@@ -250,6 +256,18 @@ for (f in Sys.glob(file.path(RESULTS_DIR, "Maladaptation", "tables", "*", "*",
             check_name = "offset_reported_for_unknown_site",
             table_name = label, what = "site"))
     }
+}
+
+# Forward and reverse offset never exceed the same sample's local offset.
+for (f in mala_glob("genetic_offset_reverse.tsv")) {
+    tb <- read_tsv(f)
+    if (!is.null(tb)) add(check_directional_offsets(tb, "reverse_offset", "reverse_exceeds_local",
+                                                    "error", mala_label(f)))
+}
+for (f in mala_glob("genetic_offset_forward.tsv")) {
+    tb <- read_tsv(f)
+    if (!is.null(tb)) add(check_directional_offsets(tb, "forward_offset", "forward_exceeds_local",
+                                                    "warn", mala_label(f)))
 }
 
 # The "normalize early" promise, across every chr-bearing table of the run.

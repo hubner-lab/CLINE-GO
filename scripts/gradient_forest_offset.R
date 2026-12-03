@@ -5,6 +5,7 @@ library(terra)
 library(stringr)
 library(gradientForest)
 source("/pipeline/scripts/R/lib/climate_cells.R")  # pair_climate_cells()
+source("/pipeline/scripts/R/lib/offset_engines.R") # gf_positions(), gf_offset_rows()
 args = commandArgs(trailingOnly=TRUE)
 ###############
 # FUTURE_ALL and the three OUTPUT_* args are COMMA-SEPARATED LISTS, one entry per
@@ -86,7 +87,7 @@ put('pct_present_cells_outside_range', round(100 * mean(rowSums(pres_out) > 0), 
 for (p in PREDICTORS_SELECTED) put(paste0('pct_present_cells_outside_range__', p), round(100 * mean(pres_out[, p]), 1))
 
 # Predict cumulative importance for present -- identical for every scenario
-pred <- predict(gf, present_climate_all[, -1], extrap = EXTRAP)
+pred <- gf_positions(gf, present_climate_all[, -1], EXTRAP)
 
 clim_present <- rast(PRESENT_RASTER)
 
@@ -129,7 +130,7 @@ if (OUTPUT_DIAGNOSTICS != 'NULL') {
   message(paste0('INFO: Saved projection diagnostics: ', OUTPUT_DIAGNOSTICS))
 }
 
-pred_future_all <- predict(gf, rbindlist(lapply(future_tabs, function(x) x[, -1])), extrap = EXTRAP)
+pred_future_all <- gf_positions(gf, rbindlist(lapply(future_tabs, function(x) x[, -1])), EXTRAP)
 future_end   <- cumsum(future_n)
 future_start <- future_end - future_n + 1L
 
@@ -144,11 +145,7 @@ for (i in seq_len(n_scen)) {
   cells <- pair_climate_cells(present_climate_all, future_climate_all, PREDICTORS_SELECTED)
 
   # Calculate genetic offset: GO = sqrt(sum((future - present)^2))
-  genetic_offset <- sapply(1:ncol(pred.future), function(j) {
-    (pred.future[cells$fut, j] - pred[cells$pres, j])^2
-  }) %>%
-    rowSums(na.rm = TRUE) %>%
-    sqrt()
+  genetic_offset <- gf_offset_rows(pred, pred.future, cells$pres, cells$fut)
 
   message(paste0('INFO: Genetic offset range: ', round(min(genetic_offset, na.rm = TRUE), 4),
                  ' - ', round(max(genetic_offset, na.rm = TRUE), 4)))

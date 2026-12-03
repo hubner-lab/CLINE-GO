@@ -493,6 +493,31 @@ How the names resolve at parse time:
 - A set with fewer than 3 SNPs (`MIN_OFFSET_SNPS`, the RDA offset's floor; zero included) is skipped under `all` with an `INFO` line that lists the counts, and raises when named explicitly. The floor is the same whatever offset methods run, and the app's set picker offers only sets above it.
 - A directory left behind by a declaration you have since removed stays in `all` until you delete it (from the app's set list or by hand). Deleting a declared set's directory blocks `all` until `mode=gea` rebuilds it.
 
+**`Maladaptation.forward_reverse`** (sibling of `methods`): forward and reverse genetic offset (Gougherty, Keller & Fitzpatrick 2021) for every method, set and scenario the run already has. Off by default.
+
+```yaml
+Maladaptation:
+  forward_reverse:
+    enabled: true
+    max_distance_km: [50, 100, 250, 500, 1000]   # optional; [] = none
+```
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `enabled` | Write `genetic_offset_forward.tsv`, `genetic_offset_reverse.tsv` and `genetic_offset_reverse_map.tsv` beside each `genetic_offset_site.tsv` | `false` |
+| `max_distance_km` | Migration radii in km (a list or a comma string). Each adds a column `forward_offset_<d>km`: the lowest offset among the future cells within that great-circle distance of the sample, NA when none is that close. Gougherty et al. tested 50, 100, 250, 500 and 1000 km | none |
+
+What the tables hold (one row per sample, with its site, as in `genetic_offset_site.tsv`):
+
+- **Forward offset**: the lowest offset from the sample's present position to any future cell of the map. Then `target_cell`, `target_longitude`/`target_latitude`, `distance_km` (geodesic, `geosphere::distGeo`) and `bearing_deg` (initial bearing, `geosphere::bearing`, -180 to 180) locate that cell; `n_tied` counts the cells sharing the minimum (frequent with Gradient Forest, whose turnover functions are step-shaped); `target_on_edge` is TRUE when the cell lies on the map's outer row or column, so the best future climate may lie beyond the map.
+- **Reverse offset**: the lowest offset from the sample's future position to the present position of any sampled accession (the donors, the sample itself included). `donor_site`/`donor_sample` name the donor, `donor_distance_km`/`donor_bearing_deg` locate it, `n_tied` counts tied donor positions.
+- **Reverse map**: the same reverse offset for every future cell of the map, as a headerless grid like `genetic_offset_map.tsv`. High values are novel climates: no sampled genotype is pre-adapted to them.
+- `local_offset` repeats the sample's local offset. Reverse never exceeds it, nor does forward when the sample's own future cell is in the map.
+
+How it departs from Gougherty et al.: the search region is the map crop (`Map.climate_extent`: the sample bounding box ± `Map.gap`), not a continent, so widen the crop to let forward targets lie farther away; the reverse donors are the sampled accessions, not every present cell of a species range; tied minima go to the cell nearest the sample, then to the lowest cell ID, never to a random draw. Under `Climate.source: custom` the map holds the sampled cells only.
+
+The tables come from their own rules (`offset_forward_reverse`, plus `geometric_lfmm_effects`, one LFMM2 fit shared by every set's geometric offset), which never touch the offset rules: switching the key on adds jobs to a finished tree and reruns nothing. Each job first rebuilds the local offset from what the offset rule left (the Gradient Forest model; the RDA offset's axis count in `rda_offset_diagnostics.tsv`) and stops unless it equals the stored `genetic_offset_site.tsv`: a table made by older code or other inputs must be rerun first.
+
 ---
 
 ### GWAS — Phenotype association
@@ -640,8 +665,9 @@ Set `GFF.go_field: "NULL"` to skip enrichment.
 ├── Maladaptation/
 │   ├── plots/gradient_forest/{run_label}_{spatial_tag}/
 │   │   └── cumulative_importance, overall_importance, genetic_offset_piemap[_{tajima_d,pi_diversity}]
-│   ├── tables/gradient_forest/{run_label}_{spatial_tag}/
-│   │   └── genetic_offset_{map,site}.tsv
+│   ├── tables/gradient_forest/{run_label}_{spatial_tag}/{scenario}/
+│   │   ├── genetic_offset_{map,site}.tsv
+│   │   └── genetic_offset_{forward,reverse,reverse_map}.tsv   # Maladaptation.forward_reverse
 │   └── tables/snp_sets_summary.tsv        # every stored SNP set and whether this run used it
 │
 ├── pipeline_summary.tsv                   # all modes append here

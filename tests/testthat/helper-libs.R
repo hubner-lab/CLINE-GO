@@ -43,6 +43,8 @@ for (.f in c("utils/pval_threshold.R",
              "lib/rdadapt.R",
              "lib/invariants.R",
              "lib/climate_cells.R",
+             "lib/offset_engines.R",      # gradientForest/vegan/LEA by namespace
+             "lib/offset_directions.R",   # geosphere by namespace
              "lib/pregea_calibration.R",
              "lib/factor_correlation.R",
              "lib/piemap_geometry.R",

@@ -865,6 +865,47 @@ MALA_EMIT_PLOTS = _mala_cfg.get('emit_plots', True)
 if not isinstance(MALA_EMIT_PLOTS, bool):
     raise ValueError(f"Maladaptation.emit_plots must be true or false; got {MALA_EMIT_PLOTS!r}")
 
+# FORWARD AND REVERSE OFFSET (Gougherty, Keller & Fitzpatrick 2021) -- opt-in, off by default,
+# so that a finished tree schedules nothing new unless asked. Their own rules
+# (offset_forward_reverse, geometric_lfmm_effects) sit beside the offset rules, which they
+# never change: they rebuild each method's offset space, check it against the stored local
+# offset and search it. max_distance_km: optional migration radii (km), one extra
+# forward_offset_<d>km column each (Gougherty tested 50, 100, 250, 500, 1000).
+def _parse_forward_reverse(raw):
+    cfg = raw or {}
+    if not isinstance(cfg, dict):
+        raise ValueError("Maladaptation.forward_reverse must be a mapping with `enabled` and "
+                         f"`max_distance_km`; got {raw!r}")
+    unknown = set(cfg) - {'enabled', 'max_distance_km'}
+    if unknown:
+        raise ValueError(f"Maladaptation.forward_reverse: unknown key(s) {sorted(unknown)} "
+                         "(known: enabled, max_distance_km)")
+    enabled = cfg.get('enabled', False)
+    if not isinstance(enabled, bool):
+        raise ValueError(f"Maladaptation.forward_reverse.enabled must be true or false; got {enabled!r}")
+    km = cfg.get('max_distance_km', []) or []
+    if isinstance(km, str):
+        km = [x for x in (s.strip() for s in km.split(',')) if x]
+    elif not isinstance(km, (list, tuple)):
+        km = [km]
+    radii = []
+    for x in km:
+        try:
+            v = float(x)
+        except (TypeError, ValueError):
+            v = float('nan')
+        if not (0 < v < float('inf')):   # NaN fails both comparisons
+            raise ValueError("Maladaptation.forward_reverse.max_distance_km must list positive "
+                             f"distances in km; got {x!r}")
+        radii.append(v)
+    if len(set(radii)) != len(radii):
+        raise ValueError(f"Maladaptation.forward_reverse.max_distance_km lists a radius twice: {km}")
+    return enabled, sorted(radii)
+
+FR_ENABLED, FR_MAX_DISTANCE_KM = _parse_forward_reverse(_mala_cfg.get('forward_reverse'))
+# The radii as the script's argument: '50,100' (an integer radius without '.0'), or NULL.
+FR_MAX_DISTANCE_ARG = ','.join(f"{v:g}" for v in FR_MAX_DISTANCE_KM) or 'NULL'
+
 # Validate and derive active maladaptation methods from config
 _mala_methods_cfg = config.get('Maladaptation', {}).get('methods', {})
 _unknown_mala = set(_mala_methods_cfg.keys()) - set(MALADAPTATION_METHODS.keys())
@@ -2187,6 +2228,27 @@ def mala_offset_piemap_ranks(method, run_label, spatial_tag, scenario):
     genetic_offset_site.tsv) instead of a pie; one per method/run_label/spatial_tag/scenario."""
     return f"{mala_offset_plot_dir(method, run_label, spatial_tag, scenario)}genetic_offset_piemap_ranks.png"
 
+# Forward and reverse offset (Maladaptation.forward_reverse): FILES inside the scenario folder,
+# never new folders -- the app reads every folder there as a method, run or scenario.
+def mala_offset_forward(method, run_label, spatial_tag, scenario):
+    """One row per sample: forward offset, target cell, Dmin, bearing, ties, edge flag."""
+    return f"{mala_offset_table_dir(method, run_label, spatial_tag, scenario)}genetic_offset_forward.tsv"
+
+def mala_offset_reverse(method, run_label, spatial_tag, scenario):
+    """One row per sample: reverse offset against the sampled donors, and the donor."""
+    return f"{mala_offset_table_dir(method, run_label, spatial_tag, scenario)}genetic_offset_reverse.tsv"
+
+def mala_offset_reverse_map(method, run_label, spatial_tag, scenario):
+    """Reverse offset of every future cell, as a headerless grid like genetic_offset_map.tsv."""
+    return f"{mala_offset_table_dir(method, run_label, spatial_tag, scenario)}genetic_offset_reverse_map.tsv"
+
+def mala_offset_reverse_raster(method, run_label, spatial_tag, scenario):
+    return f"{mala_inter_dir(method, run_label, spatial_tag)}{scenario}/reverse_offset_raster.tif"
+
+def go_lfmm_effects_file():
+    """Set-independent LFMM2 effects of every locus for the geometric offset (one fit)."""
+    return f"{INTER}geometric_offset/lfmm2_effects.qs"
+
 # Future-climate paths, addressed by scenario.
 # DEFAULT_SCENARIO reproduces the pre-scenario filenames exactly, so a
 # single-future project keeps writing where it always did.
@@ -3439,6 +3501,13 @@ def get_targets(mode):
                             mala_offset_map_values(method, set_name, spatial_tag, scenario),
                             mala_offset_site_values(method, set_name, spatial_tag, scenario),
                         ]
+                        # Forward/reverse offset (opt-in); the reverse raster comes as a co-output
+                        if FR_ENABLED:
+                            targets += [
+                                mala_offset_forward(method, set_name, spatial_tag, scenario),
+                                mala_offset_reverse(method, set_name, spatial_tag, scenario),
+                                mala_offset_reverse_map(method, set_name, spatial_tag, scenario),
+                            ]
                         if MALA_EMIT_PLOTS:
                             targets += [
                                 mala_offset_piemap(method, set_name, spatial_tag, 'notrait', scenario),

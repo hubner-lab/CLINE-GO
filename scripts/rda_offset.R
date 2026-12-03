@@ -21,6 +21,7 @@ library(ggplot2)
 source("/pipeline/scripts/R/utils/theme_clinego.R")
 source("/pipeline/scripts/R/utils/emmax_core.R")  # load_pca_covariates() — condition_pcs > 0 only
 source("/pipeline/scripts/R/lib/climate_cells.R")  # pair_climate_cells()
+source("/pipeline/scripts/R/lib/offset_engines.R") # rda_offset_fit(), rda_select_axes(), rda_project()
 
 args <- commandArgs(trailingOnly = TRUE)
 ################################################################################
@@ -207,11 +208,8 @@ if (nrow(Y_cand) != n_samples) {
                 'stale intermediate file.'))
 }
 
-Env_scaled <- scale(as.matrix(env_site_pres_raw), center = TRUE, scale = TRUE)
-center_env <- attr(Env_scaled, 'scaled:center')
-scale_env  <- attr(Env_scaled, 'scaled:scale')
-Variables  <- as.data.frame(Env_scaled)
-colnames(Variables) <- PREDICTORS
+# The standardisation itself happens inside rda_offset_fit() (section 6), which returns the
+# centre/scale constants used for every projection below.
 
 ################################################################################
 # 4. Structure-correction PCs (B7 — off by default; condition_pcs > 0 is a
@@ -244,14 +242,12 @@ if (n_samples <= min_n) {
 ################################################################################
 # 6. Fit the offset RDA — CANDIDATE SNPs, no Condition() unless CONDITION_PCS>0 (B7, B8)
 ################################################################################
-rhs_terms <- PREDICTORS
-if (!is.null(covariates)) {
-    Variables <- cbind(Variables, as.data.frame(covariates))
-    rhs_terms <- c(rhs_terms, paste0("Condition(", paste(colnames(covariates), collapse = "+"), ")"))
-}
-rda_formula <- as.formula(paste("Y_cand ~", paste(rhs_terms, collapse = " + ")))
-message(paste0("INFO: Formula: ", deparse(rda_formula)))
-RDA_off <- rda(rda_formula, data = Variables, scale = TRUE)
+# Standardisation (B11), the Condition() term and vegan::rda() live in
+# scripts/R/lib/offset_engines.R, shared with forward/reverse offset and the random-SNP null.
+rda_fit    <- rda_offset_fit(Y_cand, env_site_pres_raw, PREDICTORS, covariates)
+RDA_off    <- rda_fit$model
+center_env <- rda_fit$center
+scale_env  <- rda_fit$scale
 
 aliased_terms <- RDA_off$CCA$alias
 if (!is.null(aliased_terms) && length(aliased_terms) > 0) {
@@ -278,35 +274,13 @@ if (K_max < 2) {
          "SNPs or predictors, or reduce condition_pcs (currently ", CONDITION_PCS, ").")
 }
 
-set.seed(SEED)
-anova_axis <- tryCatch(
-    anova.cca(RDA_off, by = "axis", permutations = PERMUTATIONS),
-    error = function(e) { message("WARNING: by-axis anova.cca failed: ", e$message); NULL }
-)
-axis_pvals <- if (!is.null(anova_axis) && "Pr(>F)" %in% colnames(as.data.frame(anova_axis))) {
-    as.data.frame(anova_axis)[["Pr(>F)"]][seq_len(K_max)]
-} else rep(NA_real_, K_max)
-
-K_floored <- FALSE
-if (AXES == "auto") {
-    K_sel <- sum(axis_pvals < AXIS_ALPHA, na.rm = TRUE)
-    if (K_sel < 2) { K_floored <- TRUE; K_sel <- 2 }
-    K_selection <- "auto"
-} else {
-    K_sel <- as.integer(AXES)
-    if (K_sel < 2) stop("RDA offset: axes must be >= 2.")
-    K_selection <- "fixed"
-}
-K_sel <- min(K_sel, K_max)
-
-# B22: cap at 2-3 when site count is small.
+# B22: cap at 2-3 when site count is small (applied inside rda_select_axes()).
 n_sites <- length(unique(fread(SAMPLES, colClasses = "character")$site))
-if (n_sites < 10 && K_sel > 3) {
-    message(paste0("INFO: n_sites=", n_sites, " (small) — capping K_sel at 3 per B22"))
-    K_sel <- 3
-}
-message(paste0("INFO: Selected K=", K_sel, " constrained axes (K_max=", K_max,
-               ", selection=", K_selection, ", floored=", K_floored, ")"))
+axes_sel    <- rda_select_axes(RDA_off, AXES, AXIS_ALPHA, PERMUTATIONS, SEED, n_sites)
+K_sel       <- axes_sel$K_sel
+axis_pvals  <- axes_sel$axis_pvals
+K_selection <- axes_sel$K_selection
+K_floored   <- axes_sel$K_floored
 add_diag("rda_axes_used", K_sel)
 add_diag("K_selection", K_selection)
 add_diag("K_floored", K_floored)
@@ -316,7 +290,8 @@ add_diag("n_sites", n_sites)
 # 8. Weights — B2/B3: denominator sums over ALL constrained axes, then take
 #    the first K_sel. Weight the SCORES before dist(), so they enter squared.
 ################################################################################
-w <- (RDA_off$CCA$eig / sum(RDA_off$CCA$eig))[seq_len(K_sel)]
+rda_space <- rda_offset_space(RDA_off, K_sel)
+w <- rda_space$w
 add_diag("weights", paste(round(w, 4), collapse = ","))
 
 ################################################################################
@@ -324,17 +299,10 @@ add_diag("weights", paste(round(w, 4), collapse = ","))
 #    NEVER predict(type="lc"); CCA$biplot are biplot scores, not regression
 #    coefficients). Port of rda_offset_sites() from docs/rda_research.md:238-248.
 ################################################################################
-v <- rownames(RDA_off$CCA$biplot)
-B <- RDA_off$CCA$biplot[v, seq_len(K_sel), drop = FALSE]
+v <- rda_space$v
+B <- rda_space$B
 
-project_scores <- function(env_df, center, scale) {
-    # as.matrix() FIRST, then subset by name — env_df can be a data.table (from
-    # fread/dplyr::select), whose `[.data.table` treats a bare symbol like `v`
-    # as a column-name literal (NSE), not "the columns named by variable v".
-    # Matrix indexing has no such NSE and takes a character vector directly.
-    z <- scale(as.matrix(env_df)[, v, drop = FALSE], center[v], scale[v])
-    z %*% B
-}
+project_scores <- function(env_df, center, scale) rda_project(rda_space, env_df, center, scale)
 
 # Present-side scores and the raster/sample scaffolding are scenario-invariant.
 sp_site <- project_scores(env_site_pres_raw, center_env, scale_env)
@@ -377,7 +345,7 @@ for (i in seq_len(N_SCEN)) {
 
     # Sites (present/future) — B11 constants applied to BOTH.
     sf_site <- project_scores(env_site_fut_raw, center_env, scale_env)
-    offset_site <- sqrt(rowSums(sweep((sp_site - sf_site), 2, w, `*`)^2))
+    offset_site <- rda_offset_rows(sp_site, sf_site, w)
 
     # Raster cells — B14: identical NA mask across present + future, cells paired by ID.
     cells <- pair_climate_cells(env_all_pres, env_all_fut, PREDICTORS)
@@ -387,7 +355,7 @@ for (i in seq_len(N_SCEN)) {
 
     sp_land <- project_scores(env_all_pres_ok[, -1], center_env, scale_env)
     sf_land <- project_scores(env_all_fut_ok[,  -1], center_env, scale_env)
-    offset_landscape <- sqrt(rowSums(sweep((sp_land - sf_land), 2, w, `*`)^2))
+    offset_landscape <- rda_offset_rows(sp_land, sf_land, w)
 
     # ---- Write site TSV (byte-compatible with GF/GeoOff output) ----
     # Key the offsets on the sample ids of the climate table they were computed from, then

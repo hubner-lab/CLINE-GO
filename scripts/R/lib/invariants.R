@@ -566,6 +566,32 @@ check_offsets_table <- function(offsets, value_col = "genetic_offset",
     combine_violations(a, b)
 }
 
+# Forward and reverse offset (offset_forward_reverse.R) against the local offset of the SAME
+# sample, in the same row. The sample is its own reverse donor, so a reverse value above the
+# local one is a defect (error). Its own future cell is a forward target whenever that cell lies
+# in the search region -- always for Gradient Forest, whose rows are raster cells -- so a forward
+# value above the local one comes from a sample whose climate was taken from the nearest valid
+# pixel (warn), or from a defect. Negative values are never valid.
+check_directional_offsets <- function(tab, value_col, check_name, severity,
+                                      table_name = "genetic_offset_forward", rel_tol = 1e-9) {
+    if (is.null(tab) || nrow(tab) == 0) return(no_violations())
+    missing <- setdiff(c(value_col, "local_offset"), names(tab))
+    if (length(missing) > 0) {
+        return(violation("offset_column_missing", "error", table_name, table_name,
+                         paste0("no column named ", paste(missing, collapse = ", "))))
+    }
+    v   <- suppressWarnings(as.numeric(tab[[value_col]]))
+    l   <- suppressWarnings(as.numeric(tab$local_offset))
+    key <- if ("sample" %in% names(tab)) as.character(tab$sample) else as.character(seq_along(v))
+    neg_i  <- which(!is.na(v) & v < 0)
+    over_i <- which(!is.na(v) & !is.na(l) & v > l * (1 + rel_tol))
+    combine_violations(
+        violation("offset_negative", "error", table_name, key[neg_i],
+                  paste0(value_col, " = ", v[neg_i])),
+        violation(check_name, severity, table_name, key[over_i],
+                  sprintf("%s = %.6g > local_offset = %.6g", value_col, v[over_i], l[over_i])))
+}
+
 # ── stale outputs from a previous config ──────────────────────────────────────
 
 # Snakemake never deletes an output that a config change orphaned, so a results

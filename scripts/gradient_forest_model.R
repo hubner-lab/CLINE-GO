@@ -3,6 +3,7 @@ library(data.table)
 library(gradientForest)
 library(stringr)
 library(qs)
+source("/pipeline/scripts/R/lib/offset_engines.R")  # gf_fit_snps()
 args = commandArgs(trailingOnly=TRUE)
 ##############
 LFMM = args[1]
@@ -124,30 +125,7 @@ if (MODEL_TYPE == 'adaptive') {
   stop(paste0('ERROR: Unknown MODEL_TYPE: ', MODEL_TYPE))
 }
 
-# Guard: these columns become gradientForest() RESPONSE variables, and gradientForest() has no
-# na.action. An unimputed LFMM file encodes a missing call as the literal 9, which would enter the
-# regression forest as a genotype 3.5x further from the reference homozygote than the real
-# alternate homozygote is -- so the forest learns which samples were CALLED, not which carry the
-# allele. Checked on the subset actually passed to the model. Same guard as scripts/rda_offset.R,
-# scripts/rda.R and scripts/geometric_offset.R. Keyed on the sentinel 9, LFMM's reserved missing
-# code, because that is the condition itself; the pipeline runs sNMF diploid only (PLOIDY = 2 in
-# common.smk, no config key), so an imputed matrix holds 0/1/2 and nothing else (899581).
-subset_mat <- as.matrix(snp_subset)
-if (RESPONSE_UNIT == 'individual' && any(subset_mat == 9, na.rm = TRUE)) {
-  frac9 <- mean(subset_mat == 9, na.rm = TRUE)
-  stop(sprintf(paste0('Gradient Forest: genotype matrix contains the LFMM missing code 9 in ',
-                      '%.1f%% of cells - this is an UNIMPUTED LFMM file. gradientForest() has no ',
-                      'na.action and would read 9 as a genotype, so the forest learns which ',
-                      'samples were CALLED rather than which carry the allele. Requires an ',
-                      'imputed matrix (*_imp*). Check the Snakemake input wiring.'), 100 * frac9))
-}
-rm(subset_mat)
-
-# Compute maxLevel for gradient forest. Recomputed after site aggregation below when
-# RESPONSE_UNIT == 'site_frequency' (n rows drops from samples to sites).
-maxLevel <- log2(0.368 * nrow(lfmm_dt) / 2)
-
-# Load samples (also the sample-ID key for the dbMEM join below)
+# Load samples (also the sample-ID key for the dbMEM join inside gf_fit_snps())
 samples <- fread(SAMPLES,
                  colClasses = c("site" = "character",
                                 'sample' = 'character',
@@ -161,7 +139,7 @@ if (nrow(lfmm_dt) != nrow(samples)) {
 }
 
 # Load climate predictors in `samples` order, matched on the sample id rather than trusting
-# the climate table's own row order (ec0d05), as the dbMEM block below is.
+# the climate table's own row order (ec0d05), as the dbMEM join is.
 env_site <- fread(CLIM_PRESENT_SITE, colClasses = c(sample = "character"))
 if (!"sample" %in% names(env_site)) {
   stop(sprintf('gradient_forest_model.R: %s has no `sample` column, so its rows cannot be matched to the samples',
@@ -175,159 +153,43 @@ if (anyNA(env_row)) {
 }
 env.bio <- env_site[env_row] %>% dplyr::select(!!PREDICTORS_SELECTED)
 
-# ── Site-allele-frequency aggregation (imputation-sensitivity control) ──────────────────
-# Collapse samples to one row per site, with each SNP's value the observed allele frequency
-# mean(x[x != 9]) / 2. Nothing is imputed: a site's frequency is computed from the calls it
-# actually has, and a site with fewer than FREQ_MIN_CALLS observed calls at a SNP yields NA,
-# which drops that SNP entirely (gradientForest() has no na.action). `site_rows` is reused
-# below to collapse the dbMEM scores the same way.
-site_rows <- NULL
-if (RESPONSE_UNIT == 'site_frequency') {
-  stopifnot(nrow(snp_subset) == nrow(samples))
-  site_levels <- unique(samples$site)
-  site_rows   <- lapply(site_levels, function(s) which(samples$site == s))
-  names(site_rows) <- site_levels
-
-  geno <- as.matrix(snp_subset)
-  geno[geno == 9] <- NA_real_
-  n_calls <- t(vapply(site_rows, function(ix) colSums(!is.na(geno[ix, , drop = FALSE])),
-                      numeric(ncol(geno))))
-  freq <- t(vapply(site_rows, function(ix) colMeans(geno[ix, , drop = FALSE], na.rm = TRUE) / 2,
-                   numeric(ncol(geno))))
-  freq[n_calls < FREQ_MIN_CALLS] <- NA_real_
-
-  n_in       <- ncol(freq)
-  keep_full  <- colSums(is.na(freq)) == 0
-  # A SNP constant across every site carries no turnover signal and gradientForest() cannot
-  # fit it. Note this is variance ACROSS sites, NOT within-site polymorphism: Fitzpatrick &
-  # Keller's "polymorphic in >5 populations" filter assumes an outcrosser and removes 100% of
-  # markers on a het-collapsed selfer, where every site is internally fixed but sites differ
-  # from each other — which is exactly the informative case.
-  keep_var   <- keep_full & (apply(freq, 2, function(v) var(v, na.rm = TRUE)) > 0)
-  keep_var[is.na(keep_var)] <- FALSE
-  freq <- freq[, keep_var, drop = FALSE]
-
-  message(sprintf('INFO: site-frequency aggregation: %d samples -> %d sites', nrow(geno), nrow(freq)))
-  message(sprintf('INFO: observed calls per SNP per site: min %.2f, mean %.2f, max %.2f',
-                  min(rowMeans(n_calls)), mean(n_calls), max(rowMeans(n_calls))))
-  message(sprintf('INFO: SNPs %d in -> %d kept (%d dropped: a site below %d observed calls; %d constant across sites)',
-                  n_in, ncol(freq), sum(!keep_full), FREQ_MIN_CALLS, sum(keep_full & !keep_var)))
-  if (ncol(freq) > 0) {
-    message(sprintf('INFO: %.1f%% of site-frequency cells are exactly 0 or 1 (near-fixed)',
-                    100 * mean(freq == 0 | freq == 1, na.rm = TRUE)))
-  }
-  if (ncol(freq) < 10) {
-    # Do NOT stop(). This model exists only to feed the imputation-sensitivity check, and a
-    # diagnostic must never take mode=maladaptation down with it. Write a sentinel the
-    # checker recognises, and let every real offset product finish.
-    msg <- sprintf(paste0('only %d SNPs survived observed-only aggregation (need >=10) — too ',
-                          'few observed calls per site. Lower ',
-                          'Maladaptation.methods.gradient_forest.freq_min_calls (currently %d), ',
-                          'or accept that this panel cannot support the check.'),
-                   ncol(freq), FREQ_MIN_CALLS)
-    message('WARNING: Gradient Forest site-frequency model: ', msg)
-    qsave(list(status = 'insufficient', reason = msg,
-               n_snps = ncol(freq), n_sites = nrow(freq)), OUTPUT)
-    message('INFO: wrote insufficient-data sentinel to: ', OUTPUT)
-    quit(save = 'no', status = 0)
-  }
-
-  snp_subset <- as.data.frame(freq)
-  # Predictors are already constant within a site, so take the first row of each.
-  env.bio <- env.bio[vapply(site_rows, `[`, integer(1), 1), , drop = FALSE]
-  maxLevel <- log2(0.368 * nrow(snp_subset) / 2)
-  message(sprintf('INFO: maxLevel recomputed for %d site rows: %.2f', nrow(snp_subset), maxLevel))
-}
-
-# Build input matrix and predictor list. Spatial covariates are the climate
-# module's forward-selected dbMEM vectors (adespatial::dbmem() + ordiR2step,
-# climate.smk Block 2 — scripts/pregea_dbmem.R + scripts/pregea_varpart.R,
-# moved out of PreGEA in the module split), NOT the old ad hoc
-# vegan::pcnm(dist(raw lon/lat)) + "keep half the positive eigenvalues"
-# heuristic this replaces. "Keep all positive MEMs" was considered and
-# rejected: docs/rda_research.md's A20/C4 rows always pair dbMEM WITH forward
-# selection, never recommend the raw set alone as a GF predictor block.
+# Spatial covariates: the climate module's forward-selected dbMEM vectors (see gf_fit_snps()).
+dbmem_dt <- NULL
+sel_dt   <- NULL
 if (SPATIAL_CORRECTION == 'with') {
   dbmem_dt <- fread(DBMEM_VECTORS, colClasses = c(sample = "character"))
   sel_dt   <- fread(DBMEM_SELECTED)
-  selected_mems <- sel_dt[selected == TRUE, mem]
-
-  mem_cols <- grep("^MEM\\d+$", names(dbmem_dt), value = TRUE)
-  if (length(mem_cols) == 0 || length(selected_mems) == 0) {
-    stop("HARD STOP: dbMEM produced no usable spatial vectors for this project ",
-         "(see PreGEA/tables/spatial/dbmem_diagnostics.tsv and ",
-         "PreGEA/tables/varpart/dbmem_selected.tsv for why — e.g. too few ",
-         "unique sample coordinates, or ordiR2step selected 0 MEMs). A ",
-         "'spatial' Gradient Forest model cannot be built on this dataset. ",
-         "Set Maladaptation.methods.gradient_forest.spatial_correction to ",
-         "'without', or investigate why dbMEM/forward-selection degenerated.")
-  }
-
-  # dbmem_vectors.tsv is keyed by sample (preGEA's own row order); this
-  # script's LFMM/env.bio matrices are positionally aligned to `samples`
-  # (SAMPLES arg) — match() explicitly here rather than assuming row order,
-  # since dbMEM comes from a different source file than the other two.
-  dbmem_dt <- dbmem_dt[match(samples$sample, sample)]
-  stopifnot(!anyNA(dbmem_dt$sample))  # every GF sample must resolve to a dbMEM row
-
-  mem_scores <- as.data.frame(dbmem_dt[, ..selected_mems])
-  colnames(mem_scores) <- selected_mems
-  message(paste0('INFO: Using ', ncol(mem_scores), ' forward-selected dbMEM axes: ',
-                 paste(selected_mems, collapse = ', ')))
-
-  # Collapse dbMEM scores to site rows when the response was aggregated, so the predictor
-  # block keeps the same row count as snp_subset. dbMEMs are built from coordinates, which
-  # are identical within a site, so the site mean is the site's value.
-  if (RESPONSE_UNIT == 'site_frequency') {
-    # rbind of per-site rows, NOT t(vapply(...)): with exactly ONE selected MEM vapply
-    # returns a plain vector, t() turns it into a 1 x n_sites matrix and the predictor
-    # block came out as n_sites columns named NA (2026-09-14, seen on SIMDATA once the
-    # site-level forward selection kept MEM2 alone).
-    mem_scores <- as.data.frame(do.call(rbind, lapply(
-      site_rows,
-      function(ix) colMeans(mem_scores[ix, , drop = FALSE])
-    )))
-    colnames(mem_scores) <- selected_mems
-  }
-
-  stopifnot(nrow(env.bio) == nrow(snp_subset), nrow(mem_scores) == nrow(snp_subset))
-  input_matrix <- cbind(env.bio, mem_scores, snp_subset)
-  predictor_vars <- c(colnames(env.bio), colnames(mem_scores))
-} else {
-  stopifnot(nrow(env.bio) == nrow(snp_subset))
-  input_matrix <- cbind(env.bio, snp_subset)
-  predictor_vars <- colnames(env.bio)
 }
 
-message(paste0('INFO: Input matrix: ', nrow(input_matrix), ' samples x ', ncol(input_matrix), ' variables'))
-message(paste0('INFO: Predictor variables: ', paste(predictor_vars, collapse = ', ')))
-message(paste0('INFO: Response variables (SNPs): ', ncol(snp_subset)))
-
-# Run Gradient Forest
-gf <- tryCatch(
-  gradientForest(input_matrix,
-                 predictor.vars = predictor_vars,
-                 response.vars = colnames(snp_subset),
-                 ntree = NTREE,
-                 maxLevel = maxLevel,
-                 trace = TRUE,
-                 corr.threshold = COR_THRESHOLD),
-  error = function(e) e)
-if (inherits(gf, 'error')) {
-  empty_forest <- grepl('No species models provided a positive R', conditionMessage(gf))
-  if (MODEL_TYPE == 'random' && empty_forest) {
+# Run Gradient Forest: the 9-code guard, the site-frequency aggregation, the dbMEM block and
+# gradientForest() itself live in scripts/R/lib/offset_engines.R, shared with the random-SNP
+# null, which fits the same model on each random draw.
+gf <- gf_fit_snps(snp_subset, env.bio, samples, NTREE, COR_THRESHOLD,
+                  response_unit = RESPONSE_UNIT, freq_min_calls = FREQ_MIN_CALLS,
+                  dbmem_dt = dbmem_dt, dbmem_sel_dt = sel_dt)
+if (gf_is_sentinel(gf)) {
+  if (gf$status == 'insufficient') {
+    # Do NOT stop(). This model exists only to feed the imputation-sensitivity check, and a
+    # diagnostic must never take mode=maladaptation down with it. Write a sentinel the
+    # checker recognises, and let every real offset product finish.
+    message('WARNING: Gradient Forest site-frequency model: ', gf$reason)
+    qsave(gf, OUTPUT)
+    message('INFO: wrote insufficient-data sentinel to: ', OUTPUT)
+    quit(save = 'no', status = 0)
+  }
+  if (MODEL_TYPE == 'random' && gf$status == 'empty_forest') {
     # The neutral control explaining nothing is the EXPECTED outcome of the control, not a
     # failure of the run: no random SNP had a positive R^2 against these predictors. Write
     # the same sentinel the frequency model uses so the plots can say so and the mode goes on.
     msg <- sprintf('no random SNP had a positive R^2 against %d predictors — the neutral model is empty (this is the null behaving as a null)',
-                   length(predictor_vars))
+                   gf$n_predictors)
     message('WARNING: Gradient Forest random model: ', msg)
     qsave(list(status = 'empty_forest', reason = msg,
-               n_snps = ncol(snp_subset), n_sites = length(unique(samples$site))), OUTPUT)
+               n_snps = gf$n_snps, n_sites = gf$n_sites), OUTPUT)
     message('INFO: wrote empty-forest sentinel to: ', OUTPUT)
     quit(save = 'no', status = 0)
   }
-  stop(conditionMessage(gf))
+  stop(gf$error_message)
 }
 
 # Save model

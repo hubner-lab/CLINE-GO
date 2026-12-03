@@ -180,6 +180,22 @@ Summary of evidence from simulation studies and common garden experiments. Blank
 - **Uncertainty bounds** — display per-site offset range (min, max across methods) alongside the ensemble mean. Populations consistently high across all methods are the highest-confidence priority areas.
 - **No single method dominates** across all simulation conditions. **[literature; unverified-source confirmation]** Multi-method consensus is a more defensible basis for conservation recommendations than any single estimate.
 
+### Forward and reverse offset (implemented 2026-12-03)
+
+The local offset compares a population's present position with the future position of the same place: will it suffer at home. Gougherty, Keller & Fitzpatrick (2021) add two minima over the landscape, for GF and GDM; CLINE-GO computes both for all three of its methods (`Maladaptation.forward_reverse`, `scripts/offset_forward_reverse.R`):
+
+- **Forward offset**: for a present location, the minimum offset to every future-climate cell. It assumes unlimited migration; the cell reaching it gives the migration distance (Dmin) and initial bearing. Gougherty also limited migration to 50, 100, 250, 500 and 1000 km (`max_distance_km`).
+- **Reverse offset**: for a future location, the minimum offset to present positions. High = a novel genotype-climate association: no existing population is pre-adapted.
+
+Each method's offset is a distance in a space the method defines (`scripts/R/lib/offset_engines.R`): GF's turnover functions (Euclidean distance), the RDA's eigenvalue-weighted biplot scores (Euclidean), and for the geometric offset the space E(x) = scaled(x) V Λ^½ from the eigen-decomposition of BᵀB / L, where squared distance is the genetic gap. Forward and reverse offsets are nearest-position searches in that space (`scripts/R/lib/offset_directions.R`).
+
+Where CLINE-GO departs from Gougherty et al.:
+
+- **Search region**: the map crop (`Map.climate_extent`, the sample bounding box ± `Map.gap`), not a continent. A forward target on the crop's outer row or column is flagged (`target_on_edge`).
+- **Reverse donors**: the sampled accessions (each sample's present position), not every present cell of a species range, which the pipeline does not have. This answers "which existing accession is ready for this future climate"; the reverse map gives the same minimum for every future cell.
+- **Ties**: identical minima (common with GF, whose turnover functions are flat between splits and outside the training range) go to the cell nearest the sample, as in Gougherty, then to the lowest cell ID, not to a random draw.
+- **Positions per sample** are taken as each method's local offset takes them (GF at the sample's raster cell, GO and RDA from the per-sample climate site table), and every job first rebuilds the stored local offset and stops if it differs.
+
 ### Data contract compatibility (CLINE-GO pipeline)
 
 | Method | Present climate | Future climate | Genotype input | Per-site allele freq | Pipeline gap |
@@ -224,6 +240,8 @@ These questions were not answered by verified primary sources and require furthe
 - Rellstab C et al. (2021) Genomics helps to predict maladaptation. *Evolutionary Applications*. PMC8127717
 
 - Chambers EA, Bishop AP & Wang IJ (2025) Individual-based landscape genomics for conservation: an analysis pipeline (algatr). *Molecular Ecology Resources* 25: e13884. DOI: 10.1111/1755-0998.13884 PMC12142729
+
+- Gougherty AV, Keller SR & Fitzpatrick MC (2021) Maladaptation, migration and extirpation fuel climate change risk in a forest tree species. *Nature Climate Change* 11: 166–171. DOI: 10.1038/s41558-020-00968-6 (Methods read 2026-12-03 for the forward/reverse definitions)
 
 **Literature sources (not harness-verified, cited from primary knowledge):**
 

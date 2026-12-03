@@ -19,7 +19,7 @@ from test_emmax_imputed_input import rule_graph
 CLIMATE = "bio_1,bio_3,bio_5,bio_12"
 MALA_RULES = ("gradient_forest_adaptive", "gradient_forest_random", "gradient_forest_frequency",
               "gf_sensitivity_check", "gradient_forest_offset", "geometric_offset", "rda_offset",
-              "plot_gf_cumimp")
+              "plot_gf_cumimp", "geometric_lfmm_effects", "offset_forward_reverse")
 
 
 def resolve(value=None, unset=False):

@@ -439,6 +439,109 @@ rule rda_offset:
             {params.scenarios} > {log} 2>&1
         """
 
+# ── Forward and reverse offset (Maladaptation.forward_reverse; Gougherty et al. 2021) ──────
+# Beside the offset rules, never inside them: adding an output or an argument to
+# gradient_forest_offset / geometric_offset / rda_offset would change their code or params and
+# so rerun every offset job of every finished tree. These rules rebuild each method's offset
+# space from what the offset rules already wrote (the GF model, the RDA's axis count) or from
+# the set-independent LFMM2 fit below, recompute the local offset and stop unless it equals
+# the stored genetic_offset_site.tsv, and only then search it.
+
+# One LFMM2 fit on the whole imputed matrix: the effect of every locus, set-independent. The
+# geometric forward/reverse offset (and the random-SNP null) take a set's rows of it.
+rule geometric_lfmm_effects:
+    """LFMM2 effect sizes of every locus for the geometric offset (one fit per project)."""
+    input:
+        lfmm_full     = W['lfmm_imp_full_climate'],
+        vcfsnp        = W['vcfsnp_imp_full'],
+        env_site_pres = O['climate_site']
+    output: go_lfmm_effects_file()
+    params:
+        predictors = MALA_PREDICTORS,
+        k          = lambda wc: GO_K if GO_K != '' else K_BEST,
+        scale      = GO_SCALE
+    log: f"{LOGDIR}maladaptation/geometric_lfmm_effects.log"
+    shell:
+        """
+        Rscript /pipeline/scripts/geometric_lfmm_effects.R \
+            {input.lfmm_full} {input.vcfsnp} {input.env_site_pres} \
+            {params.predictors} {params.k} {params.scale} {output} > {log} 2>&1
+        """
+
+def _offset_space_inputs(wc):
+    """What rebuilds a method's offset space: the GF model; the geometric LFMM2 effects and the
+    set; the RDA's matrix, set and diagnostics (its axis count), plus the PCs it conditions on."""
+    m = wc.method
+    if m == 'gradient_forest':
+        return {'model': mala_model(m, wc.run_label, wc.spatial_tag, 'adaptive')}
+    d = {'vcfsnp': W['vcfsnp_imp_full'], 'removed': W['removed_full'],
+         'sigsnps': snp_set_file(wc.run_label)}
+    if m == 'geometric_offset':
+        d['model'] = go_lfmm_effects_file()
+        return d
+    d['lfmm'] = W['lfmm_imp_full_climate']
+    d['rda_diag'] = f"{mala_table_dir(m, wc.run_label, wc.spatial_tag)}rda_offset_diagnostics.tsv"
+    if rdo_cfg(m)['condition_pcs'] > 0:
+        d.update(pca=W['pca_projections'], samples_order=W['samples_order'],
+                 climate_valid=W['climate_valid_samples'])
+    return d
+
+def _input_or_null(name):
+    """The input's path, or the literal NULL the script reads as 'not used by this method'."""
+    return lambda wc, input: getattr(input, name, None) or 'NULL'
+
+rule offset_forward_reverse:
+    """Forward and reverse offset of one method x set x tag, every scenario in one job."""
+    input:
+        unpack(_offset_space_inputs),
+        present_site   = O['climate_site'],
+        future_site    = [climate_future_site(s) for s in SCENARIO_NAMES],
+        present_all    = O['climate_all'],
+        future_all     = [climate_future_all(s) for s in SCENARIO_NAMES],
+        present_raster = W['climate_raster'],
+        samples        = W['metadata_climate_valid'],
+        local_site     = lambda wc: [mala_offset_site_values(wc.method, wc.run_label, wc.spatial_tag, s)
+                                     for s in SCENARIO_NAMES]
+    output:
+        fwd_table      = expand(mala_offset_forward('{{method}}', '{{run_label}}', '{{spatial_tag}}', '{scenario}'), scenario=SCENARIO_NAMES),
+        rev_table      = expand(mala_offset_reverse('{{method}}', '{{run_label}}', '{{spatial_tag}}', '{scenario}'), scenario=SCENARIO_NAMES),
+        rev_map        = expand(mala_offset_reverse_map('{{method}}', '{{run_label}}', '{{spatial_tag}}', '{scenario}'), scenario=SCENARIO_NAMES),
+        rev_raster     = expand(mala_offset_reverse_raster('{{method}}', '{{run_label}}', '{{spatial_tag}}', '{scenario}'), scenario=SCENARIO_NAMES)
+    params:
+        model         = _input_or_null('model'),
+        lfmm          = _input_or_null('lfmm'),
+        vcfsnp        = _input_or_null('vcfsnp'),
+        removed       = _input_or_null('removed'),
+        sigsnps       = _input_or_null('sigsnps'),
+        rda_diag      = _input_or_null('rda_diag'),
+        pca           = _input_or_null('pca'),
+        samples_order = _input_or_null('samples_order'),
+        climate_valid = _input_or_null('climate_valid'),
+        condition_pcs = lambda wc: rdo_cfg(wc.method)['condition_pcs'] if wc.method.startswith('rda_offset') else 0,
+        extrap        = lambda wc: ('TRUE' if GF_EXTRAP else 'FALSE') if wc.method == 'gradient_forest' else 'NULL',
+        predictors    = MALA_PREDICTORS,
+        max_km        = FR_MAX_DISTANCE_ARG,
+        scenarios     = ','.join(SCENARIO_NAMES),
+        fut_site_arg  = lambda wc, input:  ','.join(input.future_site),
+        fut_all_arg   = lambda wc, input:  ','.join(input.future_all),
+        local_arg     = lambda wc, input:  ','.join(input.local_site),
+        fwd_arg       = lambda wc, output: ','.join(output.fwd_table),
+        rev_arg       = lambda wc, output: ','.join(output.rev_table),
+        revmap_arg    = lambda wc, output: ','.join(output.rev_map),
+        revras_arg    = lambda wc, output: ','.join(output.rev_raster)
+    log: f"{LOGDIR}maladaptation/offset_forward_reverse_{{method}}_{{run_label}}_{{spatial_tag}}.log"
+    shell:
+        """
+        Rscript /pipeline/scripts/offset_forward_reverse.R \
+            {wildcards.method} {params.model} {params.lfmm} {params.vcfsnp} {params.removed} \
+            {params.sigsnps} {params.rda_diag} {params.condition_pcs} {params.pca} \
+            {params.samples_order} {params.climate_valid} {params.predictors} {params.extrap} \
+            {input.present_site} {params.fut_site_arg} {input.present_all} {params.fut_all_arg} \
+            {input.present_raster} {input.samples} {params.local_arg} {params.max_km} \
+            {params.scenarios} {params.fwd_arg} {params.rev_arg} {params.revmap_arg} \
+            {params.revras_arg} > {log} 2>&1
+        """
+
 # Cumulative importance plot
 rule plot_gf_cumimp:
     """Plot cumulative importance curves for adaptive (and optionally neutral) GF model."""

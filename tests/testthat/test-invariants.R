@@ -449,6 +449,33 @@ test_that("check_genes_table catches an exon SNP outside the gene it is attribut
     expect_true("exon_snp_outside_gene" %in% check_genes_table(g2, regions_ok())$check)
 })
 
+# ── check_directional_offsets ─────────────────────────────────────────────────
+
+test_that("check_directional_offsets passes forward/reverse values at or below the local offset", {
+    expect_no_violations(check_directional_offsets(
+        dt(sample = c("a", "b", "c"), local_offset = c(1, 2, NA), reverse_offset = c(1, 0.5, 3)),
+        "reverse_offset", "reverse_exceeds_local", "error"))
+})
+
+test_that("check_directional_offsets flags a value above the local offset, and a negative one", {
+    v <- check_directional_offsets(
+        dt(sample = c("a", "b"), local_offset = c(1, 2), reverse_offset = c(1.5, -0.1)),
+        "reverse_offset", "reverse_exceeds_local", "error", table_name = "t")
+    expect_setequal(v$check, c("reverse_exceeds_local", "offset_negative"))
+    expect_identical(v[check == "reverse_exceeds_local", key], "a")
+    expect_identical(v[check == "reverse_exceeds_local", severity], "error")
+    w <- check_directional_offsets(dt(sample = "a", local_offset = 1, forward_offset = 1.2),
+                                   "forward_offset", "forward_exceeds_local", "warn")
+    expect_identical(w$severity, "warn")
+    # float noise at the local value itself is not a violation
+    expect_no_violations(check_directional_offsets(
+        dt(sample = "a", local_offset = 1, forward_offset = 1 + 1e-12),
+        "forward_offset", "forward_exceeds_local", "warn"))
+    m <- check_directional_offsets(dt(sample = "a", forward_offset = 1),
+                                   "forward_offset", "forward_exceeds_local", "warn")
+    expect_identical(m$check, "offset_column_missing")
+})
+
 # ── check_offsets_table ───────────────────────────────────────────────────────
 
 test_that("check_offsets_table passes finite non-negative offsets", {

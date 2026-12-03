@@ -4,6 +4,7 @@ library(dplyr)
 library(terra)
 library(stringr)
 source("/pipeline/scripts/R/lib/climate_cells.R")  # pair_climate_cells()
+source("/pipeline/scripts/R/lib/offset_engines.R") # go_fit_effects(), go_offset_rows()
 
 args <- commandArgs(trailingOnly = TRUE)
 ##############################################################################
@@ -219,38 +220,17 @@ HOIST_TOL <- 1e-10   # max |hoisted - genetic.gap| / max |genetic.gap| on scenar
 if (HOIST) {
     if (length(K) != 1L || is.na(K)) stop('FATAL: geometric offset needs one integer K, got: ', args[12])
 
-    # Genotypes: LEA's missing-value codes (9, -9) must not survive imputation.
-    geno_mat <- as.matrix(lfmm_imp)
-    geno_mat[geno_mat %in% c(9, -9)] <- NA
-    if (anyNA(geno_mat)) stop('FATAL: imputed genotype matrix contains missing values (NA, 9 or -9).')
-
-    train_env <- as.matrix(env)
-    if (anyNA(train_env)) stop('FATAL: present site environment contains NA.')
-
-    # Standardisation is fixed by the TRAINING sites and reused on every projected table.
-    to_fit_scale <- identity
-    if (isTRUE(SCALE)) {
-        env_centre <- vapply(seq_len(ncol(train_env)), function(j) mean(train_env[, j]), numeric(1))
-        env_spread <- vapply(seq_len(ncol(train_env)), function(j) sd(train_env[, j]),   numeric(1))
-        if (any(env_spread == 0)) stop('FATAL: scale = TRUE but a predictor is constant across sites.')
-        inv_spread <- diag(1 / env_spread, nrow = length(env_spread))
-        to_fit_scale <- function(M) sweep(M, 2L, env_centre, `-`) %*% inv_spread
-        train_env <- to_fit_scale(train_env)
-    }
-
+    # The fit, the standardisation fixed by the TRAINING sites and the projection live in
+    # scripts/R/lib/offset_engines.R (go_fit_effects(), go_scale_fn(), go_offset_rows()),
+    # shared with forward/reverse offset and the random-SNP null.
     message(paste0('INFO: Fitting LFMM2 once (K=', K, ') for all ', N_SCEN, ' scenarios'))
-    lfmm_once  <- LEA::lfmm2(input = geno_mat, env = train_env, K = K, effect.sizes = TRUE)
-    cand_effects <- as.matrix(lfmm_once@B)[candidate, , drop = FALSE]   # loci x predictors
-    n_cand     <- nrow(cand_effects)
-    rm(geno_mat)
+    go_fit       <- go_fit_effects(lfmm_imp, env, K, SCALE)
+    cand_effects <- go_fit$effects[candidate, , drop = FALSE]   # loci x predictors
+    to_fit_scale <- go_scale_fn(go_fit$scaler)
+    rm(go_fit)
 
     project_offset <- function(new.env, pred.env) {
-        from <- as.matrix(new.env)
-        to   <- as.matrix(pred.env)
-        if (anyNA(from) || anyNA(to)) stop('FATAL: new/predicted environment contains NA.')
-        env_shift   <- to_fit_scale(from) - to_fit_scale(to)          # rows x predictors
-        locus_shift <- env_shift %*% t(cand_effects)                   # rows x candidate loci
-        rowSums(locus_shift^2) / n_cand
+        go_offset_rows(cand_effects, to_fit_scale, new.env, pred.env)
     }
 }
 

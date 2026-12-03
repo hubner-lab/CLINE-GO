@@ -214,6 +214,11 @@ offset, RDA offset) on each candidate SNP set, and projects it onto future clima
     predictor importance
   - `Maladaptation/tables/snp_sets_summary.tsv`: every stored SNP set and whether this run
     used it
+  - with `Maladaptation.forward_reverse.enabled: true`, beside each site table:
+    `genetic_offset_forward.tsv` (per sample, the lowest offset to any future cell of the map,
+    with that cell, its distance and bearing), `genetic_offset_reverse.tsv` (per sample, the
+    lowest offset from its future to the present of any sampled accession, and which one) and
+    `genetic_offset_reverse_map.tsv` (the same for every future cell of the map)
 
 ```{code-block} text
 |run_own_maladaptation|

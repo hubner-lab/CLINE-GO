@@ -24,6 +24,25 @@ test_that("geometric_offset.R pairs present and future cells by ID", {
     expect_identical(readLines(perm$site), readLines(base$site))
 })
 
+# The geometric engine (scripts/R/lib/offset_engines.R) that forward/reverse offset and the
+# random-SNP null project from: one LFMM2 fit's effects, a candidate subset of them, and the
+# training-site standardisation must give genetic.gap()'s offset for any pair of tables.
+test_that("go_fit_effects() and go_offset_rows() reproduce LEA::genetic.gap()", {
+    d <- withr::local_tempdir()
+    w <- fx_offset_world(d)
+    geno <- as.matrix(data.table::fread(w$lfmm, header = FALSE))
+    env  <- as.matrix(data.table::fread(w$site_pres)[, .(bio_1, bio_12)])
+    fut  <- as.matrix(data.table::fread(w$site_fut)[, .(bio_1, bio_12)])
+    for (scale in c(TRUE, FALSE)) {
+        gap <- quiet(LEA::genetic.gap(input = geno, env = env, new.env = env, pred.env = fut,
+                                      K = 2, scale = scale, candidate.loci = 1:15))
+        fit <- quiet(go_fit_effects(geno, env, 2L, scale))
+        expect_identical(dim(fit$effects), c(30L, 2L))
+        mine <- go_offset_rows(fit$effects[1:15, , drop = FALSE], go_scale_fn(fit$scaler), env, fut)
+        expect_equal(mine, gap$offset, tolerance = 1e-10, info = paste("scale", scale))
+    }
+})
+
 # With more than one scenario the LFMM2 fit runs once and scenarios 2.. are projected by the
 # script's own §7a, not by LEA::genetic.gap(). Scenario 1 still calls genetic.gap() and the
 # job stops if the two disagree. Two identical scenarios: the job passes that guard, and
@@ -57,4 +76,56 @@ test_that("geometric_offset.R projects later scenarios as genetic.gap() does", {
         expect_gt(sum(!is.na(m1)), 0)
         expect_equal(m2, m1, tolerance = 1e-10, info = scale)
     }
+})
+
+# Forward/reverse offset of the geometric offset (offset_forward_reverse.R): the set's rows of
+# the set-independent LFMM2 effects (geometric_lfmm_effects.R) must rebuild genetic.gap()'s site
+# offsets before anything is searched, and the sample is its own reverse donor.
+test_that("offset_forward_reverse.R rebuilds the geometric offset from the LFMM2 effects", {
+    skip_if_not(dir.exists(SCRIPTS), "scripts/ not mounted")
+    d <- withr::local_tempdir()
+    w <- fx_offset_world(d)
+    eff <- file.path(d, "lfmm2_effects.qs")
+    res <- run_wrapper("geometric_lfmm_effects.R",
+                       c(w$lfmm, w$vcfsnp, w$site_pres, "bio_1,bio_12", "2", "TRUE", eff))
+    expect_identical(res$status, 0L, info = res$output)
+    e <- qs::qread(eff)
+    expect_identical(dim(e$effects), c(30L, 2L))
+    expect_identical(e$env_samples, sprintf("S%02d", 1:12))
+
+    o <- file.path(d, c("go_site.tsv", "go_map.tsv", "go_offset.tif", "go_imp.png", "go_diag.tsv"))
+    res <- run_wrapper("geometric_offset.R",
+                       c(w$lfmm, w$vcfsnp, w$removed, w$snps, w$site_pres, w$site_fut,
+                         w$all_pres, w$all_fut, w$raster, w$meta, "bio_1,bio_12", "2", "TRUE",
+                         o[1], o[2], o[3], o[4], "s1", o[5]))
+    expect_identical(res$status, 0L, info = res$output)
+
+    f <- file.path(d, c("fwd.tsv", "rev.tsv", "revmap.tsv", "rev.tif"))
+    res <- run_wrapper("offset_forward_reverse.R",
+                       c("geometric_offset", eff, "NULL", w$vcfsnp, w$removed, w$snps, "NULL", "0",
+                         "NULL", "NULL", "NULL", "bio_1,bio_12", "NULL", w$site_pres, w$site_fut,
+                         w$all_pres, w$all_fut, w$raster, w$meta, o[1], "NULL", "s1",
+                         f[1], f[2], f[3], f[4]))
+    expect_identical(res$status, 0L, info = res$output)
+    expect_match(res$output, "local offset rebuilt vs go_site.tsv")
+    fwd <- data.table::fread(f[1]); rev <- data.table::fread(f[2])
+    stored <- data.table::fread(o[1])
+    expect_equal(fwd$local_offset, stored$genetic_offset[match(fwd$sample, stored$sample)],
+                 tolerance = 1e-10)
+    expect_true(all(rev$reverse_offset <= rev$local_offset * (1 + 1e-9)))
+    expect_true(all(fwd$forward_offset <= fwd$local_offset * (1 + 1e-9)))
+
+    # effects fitted on other predictors are refused, not silently projected
+    eff1 <- file.path(d, "lfmm2_effects_bio1.qs")
+    res <- run_wrapper("geometric_lfmm_effects.R",
+                       c(w$lfmm, w$vcfsnp, w$site_pres, "bio_1", "2", "TRUE", eff1))
+    expect_identical(res$status, 0L, info = res$output)
+    bad <- run_wrapper("offset_forward_reverse.R",
+                       c("geometric_offset", eff1, "NULL", w$vcfsnp, w$removed, w$snps, "NULL", "0",
+                         "NULL", "NULL", "NULL", "bio_1,bio_12", "NULL", w$site_pres, w$site_fut,
+                         w$all_pres, w$all_fut, w$raster, w$meta, o[1], "NULL", "s1",
+                         paste0(f[1], ".bad"), paste0(f[2], ".bad"), paste0(f[3], ".bad"),
+                         paste0(f[4], ".bad")))
+    expect_false(identical(bad$status, 0L))
+    expect_match(bad$output, "was fitted on predictors")
 })

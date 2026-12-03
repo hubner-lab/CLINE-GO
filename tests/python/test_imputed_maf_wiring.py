@@ -36,7 +36,8 @@ from test_emmax_imputed_input import rule_graph
 # regression that loses one fails loudly instead of shrinking the check.
 LABELLING_RULES = ("assoc_lfmm_gea_trait", "assoc_rda_gea", "pregea_lfmm_rung_trait",
                    "pregea_rda_setup", "pregea_transfer_guard", "gradient_forest_adaptive",
-                   "gradient_forest_random", "geometric_offset", "rda_offset")
+                   "gradient_forest_random", "geometric_offset", "rda_offset",
+                   "geometric_lfmm_effects")
 RAW_READERS = ("lfmm2vcf_ld", "lfmm2vcf_full", "filter_imputed_maf_ld", "filter_imputed_maf_full")
 
 
