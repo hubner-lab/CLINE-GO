@@ -136,6 +136,23 @@ test_that("clinego_map_fill_scale with a clip stops at that quantile of the cell
     expect_identical(length(sc$labels), length(sc$breaks))
 })
 
+test_that("clinego_map_fill_scale formats the inner breaks apart from the top one", {
+    # HordeumGBS-like: the top label needs 3 significant digits, the pretty inner breaks do not
+    v  <- c(seq(0.001, 0.07, length.out = 990), seq(0.2, 0.26, length.out = 10))
+    sc <- clinego_map_fill_scale(values = v, clip = 0.99)
+    expect_identical(head(sc$labels, -1), c("0.02", "0.04", "0.06"))   # not "0.0200" ...
+    expect_identical(tail(sc$labels, 1),
+                     paste0("≥", format(unname(quantile(v, 0.99)), digits = 3)))
+    sc <- clinego_map_fill_scale(values = c(seq(0.18, 25, length.out = 990), rep(200, 10)),
+                                 clip = 0.99)
+    expect_identical(head(sc$labels, -1), c("5", "10", "15", "20"))     # not "5.0", "10.0"
+    # no inner break crowds the top label: "0.3" under "≥0.331" overlapped at a 9 % gap
+    v  <- c(seq(0.002, 0.33, length.out = 990), rep(1.4, 10))
+    sc <- clinego_map_fill_scale(values = v, clip = 0.99)
+    gap <- (tail(sc$breaks, 1) - tail(head(sc$breaks, -1), 1)) / diff(sc$limits)
+    expect_gte(gap, 0.15)
+})
+
 test_that("clinego_map_fill_scale keeps min-max on a map with no spread below the quantile", {
     expect_null(clinego_map_fill_scale(values = rep(3, 100), clip = 0.99)$limits)
     expect_null(clinego_map_fill_scale(values = c(rep(0, 995), 1:5), clip = 0.99)$limits)

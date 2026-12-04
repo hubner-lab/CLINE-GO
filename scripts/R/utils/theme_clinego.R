@@ -145,12 +145,15 @@ clinego_map_fill_scale <- function(values = NULL, clip = NULL) {
         return(ggplot2::scale_fill_gradientn(colours = CLINEGO_MAP_GRADIENT, na.value = NA))
     }
     clamp  <- function(x, range = c(0, 1), ...) pmin(pmax(x, range[1]), range[2])
-    # pretty breaks inside the range, none crowding the top one
+    # pretty breaks inside the range, none crowding the top one: at 8 % of the range "0.3" sat
+    # on "≥0.331" (HordeumGBS_site's geometric offset), so keep 15 % clear below the top
     inner  <- pretty(c(lo, hi), n = 4)
-    inner  <- inner[inner >= lo & inner < hi - 0.08 * (hi - lo)]
+    inner  <- inner[inner >= lo & inner < hi - 0.15 * (hi - lo)]
     breaks <- c(inner, hi)
-    labels <- format(breaks, digits = 3, trim = TRUE)
-    labels[length(labels)] <- paste0("≥", labels[length(labels)])
+    # formatted apart: together the pretty inner breaks took the top value's digits ("0.0200",
+    # "5.0" beside "0.0788", "26.1"); alone they keep their own ("0.02", "5")
+    labels <- c(format(inner, digits = 3, trim = TRUE),
+                paste0("≥", format(hi, digits = 3, trim = TRUE)))
     ggplot2::scale_fill_gradientn(colours = CLINEGO_MAP_GRADIENT, na.value = NA,
                                   limits = c(lo, hi), oob = clamp,
                                   breaks = breaks, labels = labels)

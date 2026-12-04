@@ -43,11 +43,12 @@ LAND_MAX_CELLS <- 1e6   # above this the land mask is drawn from aggregated bloc
 HALO           <- "grey15"
 # Thin, translucent arrows: hundreds of long arrows (HordeumGBS_site: 254 from 303 samples, RDA's
 # median 609-725 km) overlap less, and where they still cross the overlap shows as a darker band.
-# The halo is wider than the arrow it sits under, so each arrow stays apart from the grey land.
+# The halo is wider than the arrow it sits under, so each arrow stays apart from the grey land, and
+# faint, so the arrow keeps its own colour (at 0.4 it greyed every arrow under it).
 ARROW_WIDTH    <- 0.3
 ARROW_ALPHA    <- 0.6
 HALO_WIDTH     <- 0.5
-HALO_ALPHA     <- 0.4
+HALO_ALPHA     <- 0.2
 HEAD_MM        <- 1.2
 
 fwd <- fread(FORWARD, colClasses = c(site = 'character', sample = 'character'))
