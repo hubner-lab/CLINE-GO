@@ -537,6 +537,23 @@ Like forward/reverse, each job first rebuilds the set's local offset and stops u
 
 The forward/reverse tables come from their own rules (`offset_forward_reverse`, plus `geometric_lfmm_effects`, one LFMM2 fit shared by every set's geometric offset), the maps from `plot_offset_reverse_piemap` and `plot_offset_forward_map`, and none of them touches the offset rules or the local maps: switching the key on adds jobs to a finished tree and reruns nothing. Each job first rebuilds the local offset from what the offset rule left (the Gradient Forest model; the RDA offset's axis count in `rda_offset_diagnostics.tsv`) and stops unless it equals the stored `genetic_offset_site.tsv`: a table made by older code or other inputs must be rerun first.
 
+**`Maladaptation.clipped_scale`** (sibling of `methods`): a second colour scale for every offset map. Off by default.
+
+```yaml
+Maladaptation:
+  clipped_scale: true
+```
+
+An offset map is drawn min-max: its colours run from the map's lowest cell to its highest, so a few extreme cells can push most of the map into the lowest colours. With `clipped_scale: true` (and `emit_plots` on), every local map (`genetic_offset_piemap_{notrait,points,ranks}`, plus `tajima_d` and `pi_diversity` with `Population.calc_stats`) and, with `forward_reverse`, both reverse maps get a twin `q99_<map>.png` / `.svg` in the same folder whose colours stop at the 99th percentile of the map's cells: the cells above it take the top colour, and the legend's top label reads "≥" that value. A zoom map's twin (`zoom/<coords>/q99_<map>.png`) stops at the 99th percentile of the zoomed cells; a map whose 99th percentile equals its minimum keeps min-max. The forward arrows map keeps one scale. The twins come from one rule, `plot_offset_map_q99`, and the min-max map rules are untouched: switching the key on adds jobs only, and switching it off leaves the twins on disk. In the app, the map strip's Full range | 99th pct control switches between the two.
+
+How much the clip spreads a map depends on its upper tail. Share of map cells in the lowest fifth of the colour scale, min-max -> 99th percentile, HordeumGBS_site (four SNP sets, 2026-12-04):
+
+| Method | Local map | Reverse map |
+|---|---|---|
+| Geometric offset | 0.99 -> 0.92-0.94 | 0.96-0.98 -> 0.63-0.77 |
+| Gradient Forest | 0.94 -> 0.49-0.72 | 0.50-0.65 -> 0.19-0.31 |
+| RDA offset | 0.75-0.76 -> 0.13 | 0.83-0.87 -> 0.61-0.81 |
+
 ---
 
 ### GWAS — Phenotype association
@@ -685,7 +702,8 @@ Set `GFF.go_field: "NULL"` to skip enrichment.
 │   ├── plots/gradient_forest/{run_label}_{spatial_tag}/
 │   │   ├── cumulative_importance, overall_importance
 │   │   └── {scenario}/genetic_offset_piemap_{notrait,points,ranks,tajima_d,pi_diversity}
-│   │       └── genetic_offset_{reverse_piemap_{pies,points},forward_map}   # Maladaptation.forward_reverse
+│   │       ├── genetic_offset_{reverse_piemap_{pies,points},forward_map}   # Maladaptation.forward_reverse
+│   │       └── q99_genetic_offset_{piemap_*,reverse_piemap_*}             # Maladaptation.clipped_scale
 │   ├── tables/gradient_forest/{run_label}_{spatial_tag}/{scenario}/
 │   │   ├── genetic_offset_{map,site}.tsv
 │   │   ├── genetic_offset_{forward,reverse,reverse_map}.tsv   # Maladaptation.forward_reverse

@@ -228,6 +228,9 @@ offset, RDA offset) on each candidate SNP set, and projects it onto future clima
     `genetic_offset_null_summary.tsv` (the set against the draws' consensus and its leave-one-out
     p); the draws themselves are `_intermediate/random_sets/<set>/n<n>_seed<seed>/draws.tsv`,
     one folder per set (a new n or seed replaces it, so changing either always redraws)
+  - with `Maladaptation.clipped_scale: true`, beside each local and reverse offset map, unless
+    `Maladaptation.emit_plots: false`: `q99_<map>.png`, the same map with its colours stopped at
+    the 99th percentile of its cells (the cells above take the top colour)
 
 ```{code-block} text
 |run_own_maladaptation|

@@ -252,6 +252,7 @@ Association with the measured traits, run by `mode=gwas`. Its keys work as in GE
 | `Maladaptation.forward_reverse.max_distance_km` | none | Migration limits in km, such as `[50, 100, 250]`: one more forward offset column per limit. |
 | `Maladaptation.random_sets.n` | 0 | Random SNP sets of each set's size, run through every offset method as its null: 0 is off, otherwise at least 2 (20 is a reasonable choice). |
 | `Maladaptation.random_sets.seed` | 1 | The seed of the first random set; set *d* uses seed + *d* − 1. |
+| `Maladaptation.clipped_scale` | `false` | Also draw every local and reverse offset map with its colours stopped at the 99th percentile of the map's cells (`q99_` files beside the maps), so a few extreme cells do not push the rest into the lowest colours; the app switches between the two scales. |
 
 `gradient_forest`:
 
