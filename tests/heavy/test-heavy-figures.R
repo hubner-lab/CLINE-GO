@@ -73,6 +73,11 @@ test_that("plot_offset_forward.R draws one arrow per cell pair, from the sample'
     expect_false(any(geoms %in% c("GeomText", "GeomLabel", "GeomTextRepel", "GeomLabelRepel")))
     seg <- g$layers[geoms == "GeomSegment"]
     expect_length(seg, 2L)                                   # a dark halo under each arrow
+    # thinner, translucent forward arrows (the user's decision, 2026-12-04): both layers
+    # see-through, the halo wider than the arrow it outlines
+    alphas <- vapply(seg, function(l) l$aes_params$alpha %||% 1, numeric(1))
+    expect_true(all(alphas > 0 & alphas < 1))
+    expect_gt(seg[[1]]$aes_params$linewidth, seg[[2]]$aes_params$linewidth)
     a <- as.data.frame(seg[[2]]$data)
     a <- a[order(a$forward_offset), ]
     # A's two samples share a cell and a target: one arrow, from the cell's centre (34.45 E,

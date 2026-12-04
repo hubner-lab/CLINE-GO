@@ -41,6 +41,14 @@ OUT_QS         <- args[5]
 LAND_FILL      <- "grey85"
 LAND_MAX_CELLS <- 1e6   # above this the land mask is drawn from aggregated blocks
 HALO           <- "grey15"
+# Thin, translucent arrows: hundreds of long arrows (HordeumGBS_site: 254 from 303 samples, RDA's
+# median 609-725 km) overlap less, and where they still cross the overlap shows as a darker band.
+# The halo is wider than the arrow it sits under, so each arrow stays apart from the grey land.
+ARROW_WIDTH    <- 0.3
+ARROW_ALPHA    <- 0.6
+HALO_WIDTH     <- 0.5
+HALO_ALPHA     <- 0.4
+HEAD_MM        <- 1.2
 
 fwd <- fread(FORWARD, colClasses = c(site = 'character', sample = 'character'))
 need <- c('longitude', 'latitude', 'forward_offset', 'target_cell', 'target_longitude',
@@ -79,19 +87,19 @@ if (nrow(fwd) == 0) {
                     nrow(arrows), uniqueN(fwd[target_cell == own_cell, own_cell]),
                     sum(arrows$edge == 'yes')))
 
-    head_mm <- grid::unit(1.6, 'mm')
+    head_mm <- grid::unit(HEAD_MM, 'mm')
     g <- ggplot() +
         layer_spatial(land, aes(fill = after_stat(band1)), na.rm = TRUE) +   # sea cells: NA
         scale_fill_gradient(low = LAND_FILL, high = LAND_FILL, na.value = NA, guide = 'none')
     if (nrow(arrows)) {
         g <- g +
             geom_segment(data = arrows, aes(x = x, y = y, xend = xend, yend = yend, linetype = edge),
-                         colour = HALO, linewidth = 0.9,
+                         colour = HALO, linewidth = HALO_WIDTH, alpha = HALO_ALPHA,
                          arrow = grid::arrow(length = head_mm, angle = 25, type = 'closed')) +
             geom_segment(data = arrows,
                          aes(x = x, y = y, xend = xend, yend = yend, colour = forward_offset,
                              linetype = edge),
-                         linewidth = 0.5,
+                         linewidth = ARROW_WIDTH, alpha = ARROW_ALPHA,
                          arrow = grid::arrow(length = head_mm, angle = 25, type = 'closed')) +
             scale_linetype_manual(values = c(no = 'solid', yes = '22'), drop = TRUE,
                                   name = 'Target on map edge',
