@@ -475,6 +475,9 @@ delete_snp_set <- function(project, name, remove_gf_results = TRUE) {
     man  <- Filter(function(x) !identical(x$name, name), man)
     .write_manifest_atomic(project, man)
 
+    # Its random-SNP null draws (Maladaptation.random_sets): matched to this set only
+    unlink(random_sets_dir(project, name), recursive = TRUE, force = TRUE, expand = FALSE)
+
     if (isTRUE(remove_gf_results)) {
         # Known suffixes the pipeline emits for this set name
         suffixes <- c(name,

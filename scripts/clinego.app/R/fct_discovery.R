@@ -347,6 +347,19 @@ geaxgwas_outputs <- function(project) {
       list.files(mod_path(project, MOD_GEAXGWAS, "tables"), pattern = "^pairwise_.*\\.tsv$"))
 }
 
+#' Offset types of a maladaptation run, for its Local | Forward | Reverse control: "local"
+#' always, "forward" and "reverse" when Maladaptation.forward_reverse wrote their site tables
+#' (genetic_offset_forward.tsv, genetic_offset_reverse.tsv).
+#' @noRd
+find_offset_types <- function(project, suffix, method = "gradient_forest", scenario = NULL) {
+    candidates <- c(Forward = "forward", Reverse = "reverse")
+    have <- vapply(candidates, function(t) {
+        file_ok(gf_site_table_path(project, suffix, method = method, scenario = scenario,
+                                   offset_type = t))
+    }, logical(1))
+    c(Local = "local", candidates[have])
+}
+
 #' Find zoom region tags for an offset run
 #'
 #' The pipeline writes one folder per zoom extent, beside the run's offset maps:

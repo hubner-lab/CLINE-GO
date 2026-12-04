@@ -1305,18 +1305,35 @@ load_offset_map_range <- function(path) {
 #'
 #' `genetic_offset_site.tsv` has one row per sample; a site's offset is the mean of
 #' its samples (the value its pie and its rank stand for), so n counts sites, not rows.
-#' NULL when the table has no usable offset.
+#' `value_col` names the offset column (forward_offset, reverse_offset for the tables of
+#' Maladaptation.forward_reverse). NULL when the table has no usable offset.
 #' @noRd
-offset_site_summary <- function(dt) {
-    if (is.null(dt) || nrow(dt) == 0 || !all(c("site", "genetic_offset") %in% names(dt)))
+offset_site_summary <- function(dt, value_col = "genetic_offset") {
+    if (is.null(dt) || nrow(dt) == 0 || !all(c("site", value_col) %in% names(dt)))
         return(NULL)
     d <- data.table::data.table(site = as.character(dt$site),
-                                offset = suppressWarnings(as.numeric(dt$genetic_offset)))
+                                offset = suppressWarnings(as.numeric(dt[[value_col]])))
     d <- d[is.finite(offset)]
     if (nrow(d) == 0) return(NULL)
     per_site <- d[, .(offset = mean(offset)), by = site]
     list(min = min(per_site$offset), max = max(per_site$offset),
          mean = mean(per_site$offset), n_sites = nrow(per_site))
+}
+
+#' The random-SNP null of one run (Maladaptation.random_sets): its one-row summary and its
+#' per-draw table, or NULL when the run has none.
+#' @noRd
+load_offset_null <- function(project, suffix, method = "gradient_forest", scenario = NULL) {
+    sp <- gf_null_path(project, suffix, "summary", method = method, scenario = scenario)
+    dp <- gf_null_path(project, suffix, "draws", method = method, scenario = scenario)
+    if (!file_ok(sp) || !file_ok(dp)) return(NULL)
+    fp <- paste(file.info(c(sp, dp))$mtime, collapse = "_")
+    load_cached(paste0("offset_null_", sp), function() {
+        smry <- tryCatch(data.table::fread(sp), error = function(e) NULL)
+        draws <- tryCatch(data.table::fread(dp), error = function(e) NULL)
+        if (is.null(smry) || nrow(smry) != 1 || is.null(draws)) return(NULL)
+        list(summary = smry, draws = draws)
+    }, fingerprint = fp)
 }
 
 load_cached <- function(cache_key, loader_fn, fingerprint = NULL) {

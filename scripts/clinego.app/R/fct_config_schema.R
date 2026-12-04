@@ -558,7 +558,32 @@ config_schema <- function() {
           "Random seed",        "maladaptation","RDA Offset",
           "numeric", FALSE,
           min = 1, step = 1,
-          help = "Seed for the by-axis permutation test.")
+          help = "Seed for the by-axis permutation test."),
+        s("Maladaptation.forward_reverse.enabled",
+          "Forward and reverse offset", "maladaptation","Forward/Reverse Offset",
+          "checkbox", FALSE,
+          help = paste("Also compute, for every method and set, the forward offset (each sample's",
+                       "lowest offset to any future cell of the map, with that cell's distance and",
+                       "bearing) and the reverse offset (each future cell's lowest offset to a sampled",
+                       "accession's present). Adds jobs only; the local offset is not rerun.")),
+        s("Maladaptation.forward_reverse.max_distance_km",
+          "Migration radii (km)", "maladaptation","Forward/Reverse Offset",
+          "textarea", FALSE,
+          help = paste("Optional comma-separated radii: each adds the lowest forward offset within",
+                       "that distance of the sample. Gougherty et al. 2021 used 50, 100, 250, 500, 1000."),
+          placeholder = "50, 100, 250, 500, 1000"),
+        s("Maladaptation.random_sets.n",
+          "Random sets per SNP set", "maladaptation","Random-SNP Null",
+          "numeric", FALSE,
+          min = 0, step = 1,
+          help = paste("Random SNP sets of each set's size, run through every offset method as its",
+                       "null. 0 = off; otherwise at least 2 (20 suggested). Each Gradient Forest",
+                       "draw costs one forest fit.")),
+        s("Maladaptation.random_sets.seed",
+          "Random-set seed",    "maladaptation","Random-SNP Null",
+          "numeric", FALSE,
+          min = 0, step = 1,
+          help = "Draw d uses seed + d - 1; a new seed or n gives new draws.")
     )
 }
 

@@ -179,6 +179,34 @@ HELP_NOTES <- list(
         desc   = "Predicted genetic offset under future climate.",
         config = "Future.ssp, .year, .models, Maladaptation.methods.gradient_forest.spatial_correction"
     ),
+    offset_forward_map = list(
+        desc   = paste0("Forward offset: for each sample, the lowest offset to any future-climate cell ",
+                        "of the map, the place where its present genotype would fit best. The arrow ",
+                        "runs from the sample's cell to that cell, coloured by the offset; a point ",
+                        "without an arrow is a sample whose best future cell is its own. A dashed ",
+                        "arrow ends on the map's edge, so the best match may lie beyond the map. ",
+                        "The table lists the cell, its distance and bearing, and the lowest offset ",
+                        "within each migration radius."),
+        config = "Maladaptation.forward_reverse.enabled, .max_distance_km, Map.climate_extent"
+    ),
+    offset_reverse_map = list(
+        desc   = paste0("Reverse offset of every future-climate cell: the lowest offset to the present ",
+                        "climate of any sampled accession. High values are future climates no sampled ",
+                        "genotype is pre-adapted to. The table gives, per sample, the reverse offset ",
+                        "of its own future and the accession (donor) that comes closest."),
+        config = "Maladaptation.forward_reverse.enabled"
+    ),
+    offset_null = list(
+        desc   = paste0("Random SNP sets of this set's size, drawn uniformly from the other SNPs and run ",
+                        "through the same offset method. Kendall \u03c4b compares the order of the sites ",
+                        "by mean offset: each draw with the set, each draw with the mean rank of the ",
+                        "other draws (leave-one-out), and the set with the mean rank of all draws. ",
+                        "p = (1 + draws whose leave-one-out \u03c4b is at most the set's) / (1 + usable ",
+                        "draws): small when the set orders the sites less like random SNPs than random ",
+                        "SNPs order them like each other. Draws are matched in size only, not in allele ",
+                        "frequency or LD; a draw that cannot be fitted keeps its status and is left out."),
+        config = "Maladaptation.random_sets.n, .seed"
+    ),
     structure_piemap = list(
         desc   = "Geographic map of per-population ancestry/climate pie charts.",
         config = "Piemap.alpha, .show_labels, .pie_scale, Map.zoom_extent"

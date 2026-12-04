@@ -591,12 +591,25 @@ mala_offset_file <- function(project, kind, method, suffix, fname, scenario = NU
 }
 
 #' GF genetic offset piemap path
+#'
+#' `offset_type` "local" is the offset at each place (its variants: base, tajima_d,
+#' pi_diversity, points, ranks); "reverse" and "forward" are the maps of
+#' Maladaptation.forward_reverse: the reverse offset of every future cell (variant "pies"
+#' or "points") and the forward arrows map (variant ignored). Their file names never start
+#' with genetic_offset_piemap_, the local map's variants.
 #' @noRd
 gf_offset_piemap_path <- function(project, suffix, variant = "base", method = "gradient_forest",
-                                  scenario = NULL) {
-    # "base" maps to "notrait" suffix; other variants used as-is
-    piemap_variant <- if (is.null(variant) || variant == "base" || !nzchar(variant)) "notrait" else variant
-    fname <- paste0("genetic_offset_piemap_", piemap_variant, ".png")
+                                  scenario = NULL, offset_type = "local") {
+    fname <- switch(offset_type,
+        local = {
+            # "base" maps to "notrait" suffix; other variants used as-is
+            piemap_variant <- if (is.null(variant) || variant == "base" || !nzchar(variant)) "notrait" else variant
+            paste0("genetic_offset_piemap_", piemap_variant, ".png")
+        },
+        reverse = paste0("genetic_offset_reverse_piemap_",
+                         if (identical(variant, "points")) "points" else "pies", ".png"),
+        forward = "genetic_offset_forward_map.png",
+        stop("unknown offset_type: ", offset_type))
     mala_offset_file(project, "plots", method, suffix, fname, scenario)
 }
 
@@ -609,16 +622,58 @@ gf_offset_zoom_piemap_path <- function(project, suffix, zoom, variant = "base",
               paste0("genetic_offset_piemap_", piemap_variant, ".png"))
 }
 
-#' GF site offset table path
+#' GF site offset table path: one row per sample. `offset_type` "forward" and "reverse"
+#' give the tables of Maladaptation.forward_reverse (their value columns forward_offset and
+#' reverse_offset, offset_value_column()).
 #' @noRd
-gf_site_table_path <- function(project, suffix, method = "gradient_forest", scenario = NULL) {
-    mala_offset_file(project, "tables", method, suffix, "genetic_offset_site.tsv", scenario)
+gf_site_table_path <- function(project, suffix, method = "gradient_forest", scenario = NULL,
+                               offset_type = "local") {
+    fname <- switch(offset_type,
+        local   = "genetic_offset_site.tsv",
+        forward = "genetic_offset_forward.tsv",
+        reverse = "genetic_offset_reverse.tsv",
+        stop("unknown offset_type: ", offset_type))
+    mala_offset_file(project, "tables", method, suffix, fname, scenario)
 }
 
-#' GF map offset table path (landscape cells)
+#' The offset column of a site table of each `offset_type`
 #' @noRd
-gf_map_table_path <- function(project, suffix, method = "gradient_forest", scenario = NULL) {
-    mala_offset_file(project, "tables", method, suffix, "genetic_offset_map.tsv", scenario)
+offset_value_column <- function(offset_type = "local") {
+    switch(offset_type, local = "genetic_offset", forward = "forward_offset",
+           reverse = "reverse_offset", stop("unknown offset_type: ", offset_type))
+}
+
+#' GF map offset table path (landscape cells). The forward offset has no map table (it is
+#' searched per sample): NULL.
+#' @noRd
+gf_map_table_path <- function(project, suffix, method = "gradient_forest", scenario = NULL,
+                              offset_type = "local") {
+    fname <- switch(offset_type,
+        local   = "genetic_offset_map.tsv",
+        reverse = "genetic_offset_reverse_map.tsv",
+        forward = return(NULL),
+        stop("unknown offset_type: ", offset_type))
+    mala_offset_file(project, "tables", method, suffix, fname, scenario)
+}
+
+#' Random-SNP null tables (Maladaptation.random_sets): "summary" (one row), "draws" (one row
+#' per random draw) or "sites" (site means, draw 0 = the set itself)
+#' @noRd
+gf_null_path <- function(project, suffix, kind = "summary", method = "gradient_forest",
+                         scenario = NULL) {
+    fname <- switch(kind,
+        summary = "genetic_offset_null_summary.tsv",
+        draws   = "genetic_offset_null.tsv",
+        sites   = "genetic_offset_null_sites.tsv",
+        stop("unknown null table: ", kind))
+    mala_offset_file(project, "tables", method, suffix, fname, scenario)
+}
+
+#' The random draws of one stored SNP set, every n/seed the pipeline was run with
+#' (_intermediate/random_sets/{set}/n{n}_seed{seed}/draws.tsv)
+#' @noRd
+random_sets_dir <- function(project, set_name) {
+    mod_path(project, MOD_INTER, "random_sets", set_name)
 }
 
 # ─── Model comparison paths ───────────────────────────────────────────────────

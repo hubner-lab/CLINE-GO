@@ -327,9 +327,11 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
         output$offset_summary <- shiny::renderUI({
             suf <- selected_suffix()
             if (is.null(suf)) return(NULL)
-            map   <- load_offset_map_range(gf_map_table_path(project_data()$name, suf,
-                                                             method = selected_method()))
-            sites <- offset_site_summary(site_data())
+            type  <- selected_type()
+            map_p <- gf_map_table_path(project_data()$name, suf, method = selected_method(),
+                                       offset_type = type)
+            map   <- if (is.null(map_p)) NULL else load_offset_map_range(map_p)
+            sites <- offset_site_summary(site_data(), value_col = offset_value_column(type))
             if (is.null(map) && is.null(sites)) return(NULL)
             rng <- function(lo, hi) paste0(sprintf("%.4f", lo), " \u2013 ", sprintf("%.4f", hi))
             label <- if (!is.null(map)) sprintf("%.4f\u2013%.4f", map$min, map$max)
@@ -357,6 +359,7 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
         # ── Piemap variant selector (only shows variants that exist) ───────────
         output$piemap_variant_ui <- shiny::renderUI({
             suf    <- shiny::req(selected_suffix())
+            if (selected_type() != "local") return(NULL)
             method <- selected_method()
             pd  <- project_data()
             choices <- c("Genetic Offset" = "base")
@@ -372,6 +375,7 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
         # ── Zoom selector (only shows if zoom maps exist) ──────────────────────
         output$zoom_selector <- shiny::renderUI({
             suf    <- shiny::req(selected_suffix())
+            if (selected_type() != "local") return(NULL)
             method <- selected_method()
             pd    <- project_data()
             zooms <- find_gf_zooms(pd$name, suf, method = method)
@@ -385,20 +389,49 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
         selected_variant <- shiny::reactive(input$piemap_variant %||% "base")
         selected_zoom    <- shiny::reactive(input$zoom %||% "none")
 
+        # ── Offset type: Local | Forward | Reverse ─────────────────────────────
+        # Maladaptation.forward_reverse adds the forward and the reverse offset beside the
+        # local one (their site tables and maps). Each is offered only when its table
+        # exists; the pick survives re-renders of the control, as the map view's does.
+        offset_type_pick <- shiny::reactiveVal("local")
+        shiny::observeEvent(input$offset_type, offset_type_pick(input$offset_type), ignoreInit = TRUE)
+        offset_type_choices <- shiny::reactive({
+            suf <- selected_suffix()
+            if (is.null(suf)) return(c(Local = "local"))
+            find_offset_types(project_data()$name, suf, method = selected_method())
+        })
+        output$offset_type_ui <- shiny::renderUI({
+            ch <- offset_type_choices()
+            if (length(ch) == 1) return(NULL)
+            sel <- shiny::isolate(offset_type_pick())
+            if (!sel %in% ch) sel <- "local"
+            htmltools::div(class = "lab-seg",
+                           shiny::radioButtons(ns("offset_type"), label = NULL, choices = ch,
+                                               selected = sel, inline = TRUE))
+        })
+        selected_type <- shiny::reactive({
+            t <- offset_type_pick()
+            if (t %in% offset_type_choices()) t else "local"
+        })
+
         # ── Map view: Pies | Points | Ranks ────────────────────────────────────
         # Points and Ranks are pipeline companions of the pie map (plot_piemap.R);
         # each is offered only when its PNG exists (a tree from before the ranks
-        # rule has none). The pick is kept across re-renders of the control.
+        # rule has none). The pick is kept across re-renders of the control. The
+        # reverse map has pies and points; the forward map is one arrows map.
         map_view_pick <- shiny::reactiveVal("pies")
         shiny::observeEvent(input$map_view, map_view_pick(input$map_view), ignoreInit = TRUE)
         map_view_choices <- shiny::reactive({
             suf    <- shiny::req(selected_suffix())
             method <- selected_method()
             pd     <- project_data()
+            type   <- selected_type()
             ch <- c("Pies" = "pies")
-            if (file_ok(gf_offset_piemap_path(pd$name, suf, "points", method = method)))
+            if (type == "forward") return(ch)
+            if (file_ok(gf_offset_piemap_path(pd$name, suf, "points", method = method,
+                                              offset_type = type)))
                 ch <- c(ch, "Points" = "points")
-            if (file_ok(gf_offset_piemap_path(pd$name, suf, "ranks", method = method)))
+            if (type == "local" && file_ok(gf_offset_piemap_path(pd$name, suf, "ranks", method = method)))
                 ch <- c(ch, "Ranks" = "ranks")
             ch
         })
@@ -484,6 +517,10 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
             method  <- selected_method()
             pd      <- project_data()
             view    <- selected_view()
+            type    <- selected_type()
+            if (type != "local") {
+                return(gf_offset_piemap_path(pd$name, suf, view, method = method, offset_type = type))
+            }
             if (view != "pies") {
                 return(gf_offset_piemap_path(pd$name, suf, view, method = method))
             }
@@ -497,6 +534,9 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
         })
 
         piemap_title <- shiny::reactive({
+            if (selected_type() == "forward") return("Forward offset")
+            if (selected_type() == "reverse")
+                return(if (selected_view() == "points") "Reverse offset (points)" else "Reverse offset")
             if (selected_view() == "points") return("Genetic Offset (points)")
             if (selected_view() == "ranks")  return("Genetic Offset (site ranks)")
             variant <- selected_variant()
@@ -513,6 +553,7 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
             path        = piemap_path,
             title       = piemap_title,
             dl_name     = shiny::reactive(paste0("offset_piemap_",
+                                                  if (selected_type() != "local") paste0(selected_type(), "_"),
                                                   if (selected_view() != "pies") selected_view() else selected_variant(),
                                                   "_", selected_suffix() %||% "gf")),
             placeholder = shiny::reactive("Run mode=maladaptation to generate offset results"),
@@ -527,7 +568,9 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
                     paste0("Site ranks: 1 = the site with the highest predicted offset (the mean ",
                            "over its samples in the Site offsets table); tied sites share the lower rank.")
                 extra <- c(ranks_note, method_note)
-                help_note("offset_piemap",
+                note_id <- switch(selected_type(), forward = "offset_forward_map",
+                                  reverse = "offset_reverse_map", "offset_piemap")
+                help_note(note_id,
                           extra = if (length(extra) > 0) paste(extra, collapse = " ") else NULL)
             })
         )
@@ -537,12 +580,12 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
             suf    <- selected_suffix()
             method <- selected_method()
             if (is.null(suf)) return(data.table::data.table())
-            p  <- gf_site_table_path(project_data()$name, suf, method = method)
+            type <- selected_type()
+            p  <- gf_site_table_path(project_data()$name, suf, method = method, offset_type = type)
             # mtime fingerprint: re-running for the same suffix otherwise serves stale data
             fp <- if (file.exists(p)) as.character(file.info(p)$mtime) else "missing"
-            load_cached(paste0("mala_site_", project_data()$name, "_", method, "_", suf),
+            load_cached(paste0("mala_site_", project_data()$name, "_", method, "_", suf, "_", type),
                         function() {
-                p <- gf_site_table_path(project_data()$name, suf, method = method)
                 if (!file_ok(p)) return(data.table::data.table())
                 dt <- data.table::fread(p, colClasses = c("site" = "character",
                                                             "sample" = "character"))
@@ -579,7 +622,8 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
 
         output$dl_site <- shiny::downloadHandler(
             filename = function() {
-                paste0("genetic_offset_site_", project_data()$name,
+                paste0(c(local = "genetic_offset_site_", forward = "genetic_offset_forward_",
+                         reverse = "genetic_offset_reverse_")[[selected_type()]], project_data()$name,
                        "_", selected_method(), "_", selected_suffix(), ".csv")
             },
             content = function(file) {
@@ -587,6 +631,57 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
                 utils::write.csv(as.data.frame(dt), file, row.names = FALSE)
             }
         )
+
+        # ── Random-SNP null (Maladaptation.random_sets) ─────────────────────────
+        # Its own collapsed section, rendered only for a run that has the tables; the
+        # headline badge carries the three numbers, the table one row per draw.
+        null_data <- shiny::reactive({
+            suf <- selected_suffix()
+            if (is.null(suf)) return(NULL)
+            load_offset_null(project_data()$name, suf, method = selected_method())
+        })
+
+        output$null_section <- shiny::renderUI({
+            nd <- null_data()
+            if (is.null(nd)) return(NULL)
+            was_open <- "null" %in% shiny::isolate(input$null_acc)
+            bslib::accordion(
+                id = ns("null_acc"), class = "lab-below-fold", multiple = TRUE,
+                open = if (was_open) "null" else FALSE,
+                bslib::accordion_panel(
+                    value = "null",
+                    title = htmltools::tagList(bsicons::bs_icon("dice-5"), " Random-set null"),
+                    shiny::uiOutput(ns("null_headline")),
+                    DT::DTOutput(ns("null_table"))
+                )
+            )
+        })
+
+        output$null_headline <- shiny::renderUI({
+            nd  <- shiny::req(null_data())
+            sm  <- nd$summary
+            num <- function(x, digits) if (is.na(x)) "NA" else formatC(x, format = "f", digits = digits)
+            label <- sprintf("Set vs random consensus \u03c4b %s \u00b7 leave-one-out p %s \u00b7 %d of %d draws usable",
+                             num(sm$tau_b_consensus, 2), num(sm$loo_p, 3), sm$n_usable, sm$n_draws)
+            htmltools::div(
+                class = "d-flex align-items-center gap-2 flex-wrap mb-2",
+                help_note("offset_null", label = label,
+                          results = sprintf(paste0("%d random sets of %d SNPs; median \u03c4b of a draw ",
+                                                   "with the set %s, with the other draws %s."),
+                                            sm$n_draws, sm$n_snps, num(sm$tau_b_median, 2),
+                                            num(sm$tau_b_loo_median, 2)))
+            )
+        })
+
+        output$null_table <- DT::renderDataTable({
+            nd <- shiny::req(null_data())
+            d  <- data.table::copy(nd$draws)
+            for (col in intersect(c("tau_b", "tau_b_p", "tau_b_loo"), names(d)))
+                data.table::set(d, j = col, value = signif(d[[col]], 3))
+            safe_datatable(as.data.frame(d),
+                           options = list(dom = "tip", pageLength = 10, scrollX = TRUE),
+                           rownames = FALSE)
+        })
 
         # ── Cross-model comparison ──────────────────────────────────────────────
         # Track user's A/B picks so they survive renderUI re-renders.
@@ -1003,6 +1098,7 @@ mod_maladaptation_ui <- function(id) {
                 # row is exactly as tall as whatever actually rendered.
                 htmltools::div(
                     class = "lab-mapbar lab-malad-mapbar",
+                    shiny::uiOutput(ns("offset_type_ui")),
                     shiny::uiOutput(ns("piemap_variant_ui")),
                     shiny::uiOutput(ns("zoom_selector")),
                     shiny::uiOutput(ns("map_view_ui")),
@@ -1064,7 +1160,9 @@ mod_maladaptation_ui <- function(id) {
                 ),
                 shiny::uiOutput(ns("compare_results_ui"))
             )
-        )
+        ),
+        # Random-SNP null: rendered only for a run that has one (Maladaptation.random_sets)
+        shiny::uiOutput(ns("null_section"))
     )
 }
 
