@@ -1,6 +1,7 @@
-# Forward/reverse offset and the random-SNP null in the app (Maladaptation.forward_reverse,
-# Maladaptation.random_sets): the path builders, the Local | Forward | Reverse discovery, the
-# loaders, the config rows and delete_snp_set's cleanup.
+# Forward/reverse offset, the random-SNP null and the clipped colour scale in the app
+# (Maladaptation.forward_reverse, .random_sets, .clipped_scale): the path builders, the
+# Local | Forward | Reverse and Full range | 99th pct discovery, the loaders, the config rows
+# and delete_snp_set's cleanup.
 
 local_tree <- function(env = parent.frame()) {
     root <- withr::local_tempdir(.local_envir = env)
@@ -108,4 +109,80 @@ test_that("delete_snp_set removes the set's random draws and no other set's", {
     delete_snp_set("P", "setA", remove_gf_results = FALSE)
     expect_false(dir.exists(random_sets_dir("P", "setA")))
     expect_true(file.exists(other))
+})
+
+test_that("each local and reverse map names a q99_ twin beside it; the forward map has one scale", {
+    withr::local_options(clinego.pipeline_path = "/pipeline")
+    suf  <- "gea.set_nospatial"
+    full <- gf_offset_piemap_path("P", suf, "base")
+    q99  <- gf_offset_piemap_path("P", suf, "base", scale = "q99")
+    expect_identical(basename(q99), "q99_genetic_offset_piemap_notrait.png")
+    expect_identical(dirname(q99), dirname(full))
+    expect_identical(basename(gf_offset_piemap_path("P", suf, "ranks", scale = "q99")),
+                     "q99_genetic_offset_piemap_ranks.png")
+    expect_identical(basename(gf_offset_piemap_path("P", suf, "points", offset_type = "reverse",
+                                                    scale = "q99")),
+                     "q99_genetic_offset_reverse_piemap_points.png")
+    expect_identical(gf_offset_piemap_path("P", suf, offset_type = "forward", scale = "q99"),
+                     gf_offset_piemap_path("P", suf, offset_type = "forward"))
+    z <- gf_offset_zoom_piemap_path("P", suf, "34p5_35p5_31_32p5", "tajima_d", scale = "q99")
+    expect_identical(basename(z), "q99_genetic_offset_piemap_tajima_d.png")
+    expect_identical(basename(dirname(z)), "34p5_35p5_31_32p5")
+    expect_identical(basename(gf_offset_zoom_piemap_path("P", suf, "34p5_35p5_31_32p5")),
+                     "genetic_offset_piemap_notrait.png")
+    expect_error(gf_offset_piemap_path("P", suf, scale = "q95"), "unknown offset map scale")
+})
+
+test_that("offset_map_path resolves what the tab shows: zoom and variant for local pies only", {
+    withr::local_options(clinego.pipeline_path = "/pipeline")
+    suf <- "gea.set_nospatial"
+    m   <- "geometric_offset"
+    expect_identical(offset_map_path("P", suf, m, variant = "tajima_d", zoom = "z1", scale = "q99"),
+                     gf_offset_zoom_piemap_path("P", suf, "z1", "tajima_d", method = m, scale = "q99"))
+    # points and ranks: the full view, whatever the variant and zoom
+    expect_identical(offset_map_path("P", suf, m, view = "ranks", variant = "tajima_d", zoom = "z1"),
+                     gf_offset_piemap_path("P", suf, "ranks", method = m))
+    expect_identical(offset_map_path("P", suf, m, type = "reverse", view = "points", zoom = "z1",
+                                     scale = "q99"),
+                     gf_offset_piemap_path("P", suf, "points", method = m, offset_type = "reverse",
+                                           scale = "q99"))
+    expect_identical(offset_map_path("P", suf, m, type = "forward", scale = "q99"),
+                     gf_offset_piemap_path("P", suf, method = m, offset_type = "forward"))
+})
+
+test_that("99th pct is offered only when the twin of the map on screen exists", {
+    local_tree()
+    suf   <- "setA_nospatial"
+    m     <- "geometric_offset"
+    put(file.path(mod_path("P", MOD_MALAD, "tables", m, suf, "s1"), "genetic_offset_site.tsv"),
+        c("site\tsample\tgenetic_offset", "A\tS1\t0.5"))
+    plots <- mod_path("P", MOD_MALAD, "plots", m, suf, "s1")
+    put(file.path(plots, "genetic_offset_piemap_notrait.png"))
+    put(file.path(plots, "genetic_offset_piemap_points.png"))
+    full_only <- c("Full range" = "full")
+    both      <- c("Full range" = "full", "99th pct" = "q99")
+    expect_identical(offset_scale_choices("P", suf, m), full_only)          # key off: no twins
+    put(file.path(plots, "q99_genetic_offset_piemap_notrait.png"))
+    expect_identical(offset_scale_choices("P", suf, m), both)
+    expect_identical(offset_scale_choices("P", suf, m, view = "points"), full_only)   # no twin
+    # a zoom map needs a twin of its own
+    put(file.path(plots, "zoom", "z1", "genetic_offset_piemap_notrait.png"))
+    expect_identical(offset_scale_choices("P", suf, m, zoom = "z1"), full_only)
+    put(file.path(plots, "zoom", "z1", "q99_genetic_offset_piemap_notrait.png"))
+    expect_identical(offset_scale_choices("P", suf, m, zoom = "z1"), both)
+    # reverse twins count; the forward map never offers the clipped scale
+    expect_identical(offset_scale_choices("P", suf, m, type = "reverse"), full_only)
+    put(file.path(plots, "q99_genetic_offset_reverse_piemap_pies.png"))
+    expect_identical(offset_scale_choices("P", suf, m, type = "reverse"), both)
+    put(file.path(plots, "genetic_offset_forward_map.png"))
+    put(file.path(plots, "q99_genetic_offset_forward_map.png"))   # never written by the pipeline
+    expect_identical(offset_scale_choices("P", suf, m, type = "forward"), full_only)
+})
+
+test_that("the clipped scale has its config row and its help note", {
+    sch <- schema_for_tab("maladaptation")
+    by_key <- stats::setNames(sch, vapply(sch, `[[`, "", "key"))
+    expect_identical(by_key[["Maladaptation.clipped_scale"]]$type, "checkbox")
+    expect_identical(HELP_NOTES$offset_scale_q99$config, "Maladaptation.clipped_scale")
+    expect_false(is.null(help_note("offset_scale_q99", label = "99th pct")))
 })

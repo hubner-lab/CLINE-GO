@@ -196,6 +196,14 @@ HELP_NOTES <- list(
                         "of its own future and the accession (donor) that comes closest."),
         config = "Maladaptation.forward_reverse.enabled"
     ),
+    offset_scale_q99 = list(
+        desc   = paste0("The same map on a colour scale that stops at the 99th percentile of the map's ",
+                        "cells: the cells above it take the top colour (the legend's ≥ label), so a ",
+                        "few extreme cells no longer push the rest of the map into the lowest colours. A ",
+                        "zoomed map stops at the 99th percentile of its own cells. Full range spans every ",
+                        "cell's value."),
+        config = "Maladaptation.clipped_scale"
+    ),
     offset_null = list(
         desc   = paste0("Random SNP sets of this set's size, drawn uniformly from the other SNPs and run ",
                         "through the same offset method. Kendall \u03c4b compares the order of the sites ",

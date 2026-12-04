@@ -360,6 +360,20 @@ find_offset_types <- function(project, suffix, method = "gradient_forest", scena
     c(Local = "local", candidates[have])
 }
 
+#' Colour scales offered for the offset map on screen (offset_map_path()'s arguments):
+#' "Full range" always, "99th pct" when that map's q99_ twin exists
+#' (Maladaptation.clipped_scale). The forward arrows map has one scale.
+#' @noRd
+offset_scale_choices <- function(project, suffix, method = "gradient_forest", type = "local",
+                                 view = "pies", variant = "base", zoom = "none") {
+    ch <- c("Full range" = "full")
+    if (type == "forward") return(ch)
+    twin <- offset_map_path(project, suffix, method = method, type = type, view = view,
+                            variant = variant, zoom = zoom, scale = "q99")
+    if (file_ok(twin)) ch <- c(ch, "99th pct" = "q99")
+    ch
+}
+
 #' Find zoom region tags for an offset run
 #'
 #' The pipeline writes one folder per zoom extent, beside the run's offset maps:

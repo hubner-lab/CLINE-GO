@@ -590,16 +590,25 @@ mala_offset_file <- function(project, kind, method, suffix, fname, scenario = NU
     if (!is.null(scenario) && nzchar(scenario)) file.path(base, scenario, fname) else legacy
 }
 
+#' File-name prefix of an offset map's colour scale: "" for the min-max map ("full"),
+#' "q99_" for its twin whose colours stop at the 99th percentile of the map's cells
+#' (Maladaptation.clipped_scale, rule plot_offset_map_q99).
+#' @noRd
+offset_scale_prefix <- function(scale = "full") {
+    switch(scale, full = "", q99 = "q99_", stop("unknown offset map scale: ", scale))
+}
+
 #' GF genetic offset piemap path
 #'
 #' `offset_type` "local" is the offset at each place (its variants: base, tajima_d,
 #' pi_diversity, points, ranks); "reverse" and "forward" are the maps of
 #' Maladaptation.forward_reverse: the reverse offset of every future cell (variant "pies"
 #' or "points") and the forward arrows map (variant ignored). Their file names never start
-#' with genetic_offset_piemap_, the local map's variants.
+#' with genetic_offset_piemap_, the local map's variants. `scale` "q99" names a local or
+#' reverse map's 99th-percentile twin; the forward arrows map has one scale and ignores it.
 #' @noRd
 gf_offset_piemap_path <- function(project, suffix, variant = "base", method = "gradient_forest",
-                                  scenario = NULL, offset_type = "local") {
+                                  scenario = NULL, offset_type = "local", scale = "full") {
     fname <- switch(offset_type,
         local = {
             # "base" maps to "notrait" suffix; other variants used as-is
@@ -610,16 +619,37 @@ gf_offset_piemap_path <- function(project, suffix, variant = "base", method = "g
                          if (identical(variant, "points")) "points" else "pies", ".png"),
         forward = "genetic_offset_forward_map.png",
         stop("unknown offset_type: ", offset_type))
+    if (offset_type != "forward") fname <- paste0(offset_scale_prefix(scale), fname)
     mala_offset_file(project, "plots", method, suffix, fname, scenario)
 }
 
-#' Zoomed offset piemap path: the run's `zoom/{zoom}/` folder (find_gf_zooms())
+#' Zoomed offset piemap path: the run's `zoom/{zoom}/` folder (find_gf_zooms()); `scale`
+#' "q99" names the zoom map's twin, clipped at the 99th percentile of the zoomed cells
 #' @noRd
 gf_offset_zoom_piemap_path <- function(project, suffix, zoom, variant = "base",
-                                       method = "gradient_forest", scenario = NULL) {
+                                       method = "gradient_forest", scenario = NULL,
+                                       scale = "full") {
     piemap_variant <- if (is.null(variant) || variant == "base" || !nzchar(variant)) "notrait" else variant
     file.path(mala_offset_file(project, "plots", method, suffix, "zoom", scenario), zoom,
-              paste0("genetic_offset_piemap_", piemap_variant, ".png"))
+              paste0(offset_scale_prefix(scale), "genetic_offset_piemap_", piemap_variant, ".png"))
+}
+
+#' The offset map the Maladaptation tab shows for one pick of its controls: the forward or
+#' reverse map of `view`; a local points or ranks map (full view, whatever the variant and
+#' zoom); else the local pies map of `variant`, zoomed unless `zoom` is "none". `scale`
+#' "q99" names that map's 99th-percentile twin (the forward map ignores it).
+#' @noRd
+offset_map_path <- function(project, suffix, method = "gradient_forest", type = "local",
+                            view = "pies", variant = "base", zoom = "none", scale = "full") {
+    if (type != "local")
+        return(gf_offset_piemap_path(project, suffix, view, method = method, offset_type = type,
+                                     scale = scale))
+    if (view != "pies")
+        return(gf_offset_piemap_path(project, suffix, view, method = method, scale = scale))
+    if (!identical(zoom, "none"))
+        return(gf_offset_zoom_piemap_path(project, suffix, zoom, variant, method = method,
+                                          scale = scale))
+    gf_offset_piemap_path(project, suffix, variant, method = method, scale = scale)
 }
 
 #' GF site offset table path: one row per sample. `offset_type` "forward" and "reverse"

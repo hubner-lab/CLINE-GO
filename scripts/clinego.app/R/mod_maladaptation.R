@@ -344,7 +344,10 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
                         if (!is.null(map)) htmltools::p(
                             class = "mb-1",
                             htmltools::tags$strong("Map: "), rng(map$min, map$max),
-                            " over ", format(map$n_cells, big.mark = ","), " cells (the legend's range)"),
+                            " over ", format(map$n_cells, big.mark = ","), " cells",
+                            if (selected_scale() == "q99")
+                                " (the legend stops at their 99th percentile; the cells above take its top colour)"
+                            else " (the legend's range)"),
                         if (!is.null(sites)) htmltools::p(
                             class = "mb-0",
                             htmltools::tags$strong("Sampled sites: "), rng(sites$min, sites$max),
@@ -449,6 +452,34 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
             if (v %in% map_view_choices()) v else "pies"
         })
 
+        # ── Map scale: Full range | 99th pct ───────────────────────────────────
+        # Maladaptation.clipped_scale draws each local and reverse map a second time, its
+        # colours stopped at the 99th percentile of the map's cells (q99_ twins). Offered
+        # only when the twin of the map on screen exists; the forward arrows map has one
+        # scale. Full range first; the pick is kept across re-renders and map switches.
+        scale_pick <- shiny::reactiveVal("full")
+        shiny::observeEvent(input$map_scale, scale_pick(input$map_scale), ignoreInit = TRUE)
+        map_scale_choices <- shiny::reactive({
+            suf <- selected_suffix()
+            if (is.null(suf)) return(c("Full range" = "full"))
+            offset_scale_choices(project_data()$name, suf, method = selected_method(),
+                                 type = selected_type(), view = selected_view(),
+                                 variant = selected_variant(), zoom = selected_zoom())
+        })
+        output$map_scale_ui <- shiny::renderUI({
+            ch <- map_scale_choices()
+            if (length(ch) == 1) return(NULL)
+            sel <- shiny::isolate(scale_pick())
+            if (!sel %in% ch) sel <- "full"
+            htmltools::div(class = "lab-seg",
+                           shiny::radioButtons(ns("map_scale"), label = NULL, choices = ch,
+                                               selected = sel, inline = TRUE))
+        })
+        selected_scale <- shiny::reactive({
+            s <- scale_pick()
+            if (s %in% map_scale_choices()) s else "full"
+        })
+
         # geometric_offset writes a conditioning diagnostic (see section 10b of
         # scripts/geometric_offset.R). Surface its headline number here rather
         # than leaving it unseen inside a TSV — same reason mod_climate.R lifts
@@ -511,29 +542,17 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
 
         # ── Single selector-driven offset piemap ───────────────────────────────
         # Points ("clear map") and Ranks are trait/metric-independent: either one
-        # shows the run's full-view file, ignoring the zoom/variant selectors.
+        # shows the run's full-view file, ignoring the zoom/variant selectors
+        # (offset_map_path()). The scale picks the map or its 99th-percentile twin.
         piemap_path <- shiny::reactive({
-            suf     <- shiny::req(selected_suffix())
-            method  <- selected_method()
-            pd      <- project_data()
-            view    <- selected_view()
-            type    <- selected_type()
-            if (type != "local") {
-                return(gf_offset_piemap_path(pd$name, suf, view, method = method, offset_type = type))
-            }
-            if (view != "pies") {
-                return(gf_offset_piemap_path(pd$name, suf, view, method = method))
-            }
-            variant <- selected_variant()
-            zoom    <- selected_zoom()
-            if (zoom != "none") {
-                gf_offset_zoom_piemap_path(pd$name, suf, zoom, variant, method = method)
-            } else {
-                gf_offset_piemap_path(pd$name, suf, variant, method = method)
-            }
+            suf <- shiny::req(selected_suffix())
+            offset_map_path(project_data()$name, suf, method = selected_method(),
+                            type = selected_type(), view = selected_view(),
+                            variant = selected_variant(), zoom = selected_zoom(),
+                            scale = selected_scale())
         })
 
-        piemap_title <- shiny::reactive({
+        map_title <- function() {
             if (selected_type() == "forward") return("Forward offset")
             if (selected_type() == "reverse")
                 return(if (selected_view() == "points") "Reverse offset (points)" else "Reverse offset")
@@ -547,6 +566,10 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
                 pi_diversity = "Offset \u00d7 Pi Diversity"
             )[variant]
             if (zoom != "none") paste0(label, " \u2014 Zoom: ", zoom) else label
+        }
+        piemap_title <- shiny::reactive({
+            title <- map_title()
+            if (selected_scale() == "q99") paste0(title, " (99th percentile scale)") else title
         })
 
         mod_image_card_server("offset_piemap",
@@ -555,6 +578,7 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
             dl_name     = shiny::reactive(paste0("offset_piemap_",
                                                   if (selected_type() != "local") paste0(selected_type(), "_"),
                                                   if (selected_view() != "pies") selected_view() else selected_variant(),
+                                                  if (selected_scale() == "q99") "_q99",
                                                   "_", selected_suffix() %||% "gf")),
             placeholder = shiny::reactive("Run mode=maladaptation to generate offset results"),
             note        = shiny::reactive({
@@ -570,8 +594,12 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
                 extra <- c(ranks_note, method_note)
                 note_id <- switch(selected_type(), forward = "offset_forward_map",
                                   reverse = "offset_reverse_map", "offset_piemap")
-                help_note(note_id,
-                          extra = if (length(extra) > 0) paste(extra, collapse = " ") else NULL)
+                map_note <- help_note(note_id,
+                                      extra = if (length(extra) > 0) paste(extra, collapse = " ") else NULL)
+                # the clipped scale explains itself in its own badge, beside the map's note
+                if (selected_scale() == "q99")
+                    htmltools::tagList(map_note, help_note("offset_scale_q99", label = "99th pct"))
+                else map_note
             })
         )
 
@@ -1102,6 +1130,7 @@ mod_maladaptation_ui <- function(id) {
                     shiny::uiOutput(ns("piemap_variant_ui")),
                     shiny::uiOutput(ns("zoom_selector")),
                     shiny::uiOutput(ns("map_view_ui")),
+                    shiny::uiOutput(ns("map_scale_ui")),
                     # The offset range/mean/n-sites badge sits with the map
                     # rather than in the model bar: it describes what this map
                     # is showing, and the map strip is where the eye already is

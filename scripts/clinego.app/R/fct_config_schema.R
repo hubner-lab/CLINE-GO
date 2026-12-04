@@ -583,7 +583,13 @@ config_schema <- function() {
           "Random-set seed",    "maladaptation","Random-SNP Null",
           "numeric", FALSE,
           min = 0, step = 1,
-          help = "Draw d uses seed + d - 1; a new seed or n gives new draws.")
+          help = "Draw d uses seed + d - 1; a new seed or n gives new draws."),
+        s("Maladaptation.clipped_scale",
+          "99th-percentile colour scale", "maladaptation","Offset Maps",
+          "checkbox", FALSE,
+          help = paste("Also draw every local and reverse offset map on a colour scale that stops at",
+                       "the 99th percentile of the map's cells, beside its full-range map; the map's",
+                       "Full range | 99th pct control switches between them. Adds jobs only."))
     )
 }
 
