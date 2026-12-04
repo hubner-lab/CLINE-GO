@@ -226,7 +226,8 @@ offset, RDA offset) on each candidate SNP set, and projects it onto future clima
     (per random draw of the set's size, Kendall tau-b of its site order with the set's),
     `genetic_offset_null_sites.tsv` (the site offsets of the set and of every draw) and
     `genetic_offset_null_summary.tsv` (the set against the draws' consensus and its leave-one-out
-    p); the draws themselves are `_intermediate/random_sets/<set>/n<n>_seed<seed>/draws.tsv`
+    p); the draws themselves are `_intermediate/random_sets/<set>/n<n>_seed<seed>/draws.tsv`,
+    one folder per set (a new n or seed replaces it, so changing either always redraws)
 
 ```{code-block} text
 |run_own_maladaptation|

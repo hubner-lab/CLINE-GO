@@ -248,6 +248,10 @@ Association with the measured traits, run by `mode=gwas`. Its keys work as in GE
 | `Maladaptation.snp_sets` | `all` | The SNP sets to fit on: `all` (every stored set with at least 3 SNPs), or a list of names such as `[gea.default]`. |
 | `Maladaptation.predictors` | `auto` | The predictors the offset models use: `auto` (all of `Climate.predictors`) or a subset of them. The RDA offset can use at most one fewer than the number of sites. |
 | `Maladaptation.emit_plots` | `true` | `false` writes the tables only. |
+| `Maladaptation.forward_reverse.enabled` | `false` | Also write the forward and reverse offset (Gougherty et al. 2021) of every method, SNP set and scenario, with their maps. |
+| `Maladaptation.forward_reverse.max_distance_km` | none | Migration limits in km, such as `[50, 100, 250]`: one more forward offset column per limit. |
+| `Maladaptation.random_sets.n` | 0 | Random SNP sets of each set's size, run through every offset method as its null: 0 is off, otherwise at least 2 (20 is a reasonable choice). |
+| `Maladaptation.random_sets.seed` | 1 | The seed of the first random set; set *d* uses seed + *d* − 1. |
 
 `gradient_forest`:
 
