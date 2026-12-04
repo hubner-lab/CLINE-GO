@@ -18,7 +18,8 @@ test_that("forward_offsets() finds each row's nearest future position and report
     expect_identical(fw$n_tied, c(1L, 1L))
     expect_equal(fw$target_longitude, c(35, 36))
     expect_equal(fw$distance_km, geosphere::distGeo(row_xy, cl$xy[2:3, ]) / 1000)
-    expect_equal(fw$bearing_deg, geosphere::bearing(row_xy, cl$xy[2:3, ]))
+    # row 2's best cell lies where it stands: no bearing (geosphere would say 180)
+    expect_equal(fw$bearing_deg, c(geosphere::bearing(row_xy[1, ], cl$xy[2, ]), NA))
     expect_identical(fw$target_on_edge, c(FALSE, FALSE))
 })
 
@@ -84,6 +85,21 @@ test_that("reverse_offsets() takes the nearest donor position, the row itself in
     expect_true(all(rv$reverse_offset <= local))
     expect_equal(rv$donor_distance_km, c(0, geosphere::distGeo(xy[2, ], xy[3, ]) / 1000,
                                          geosphere::distGeo(xy[3, ], xy[2, ]) / 1000))
+    # row 1 is its own donor: no direction (geosphere's bearing between coincident points is 180)
+    expect_identical(rv$donor_bearing_deg[1], NA_real_)
+    expect_equal(rv$donor_bearing_deg[2:3], c(geosphere::bearing(xy[2, ], xy[3, ]),
+                                              geosphere::bearing(xy[3, ], xy[2, ])))
+})
+
+test_that("a target where the row stands is 0 km away with no bearing", {
+    # row 1's best cell is at its own coordinates; row 2's lies 1 degree east
+    cl <- cells_line(c(2, 6), lon = c(34, 35))
+    fw <- forward_offsets(matrix(c(2.1, 5.8), ncol = 1), cbind(c(34, 34), 31), cl$pos, cl$id,
+                          cl$xy, cl$edge, function(r, c) 1)
+    expect_identical(fw$target_cell, c(1, 2))
+    expect_identical(fw$distance_km[1], 0)
+    expect_identical(fw$bearing_deg[1], NA_real_)
+    expect_equal(fw$bearing_deg[2], geosphere::bearing(c(34, 31), c(35, 31)))
 })
 
 test_that("reverse ties go to the nearest donor, then the donor order; n_tied counts positions", {

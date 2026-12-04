@@ -48,6 +48,12 @@ offset_from_d2 <- function(d2, power) if (power == 2) d2 else sqrt(d2)
   do.call(paste, c(lapply(seq_len(ncol(M)), function(j) sprintf("%.17g", M[, j])), sep = "|"))
 }
 
+#' Initial bearing from `a` to `b` (geosphere::bearing), NA when the two points coincide
+#' (`dist_km` 0): geosphere returns 180 there, a direction that does not exist.
+.offset_bearing <- function(a, b, dist_km) {
+  if (dist_km == 0) NA_real_ else geosphere::bearing(a, b)
+}
+
 #' Among the indices `cand` (all at the minimum), the one nearest to `xy` (geodesic), then the
 #' lowest `id`.
 .offset_nearest_tie <- function(cand, xy, cand_xy, id) {
@@ -59,7 +65,10 @@ offset_from_d2 <- function(d2, power) if (power == 2) d2 else sqrt(d2)
 #' Forward offset of each row.
 #'
 #' @param row_pos   rows x k present positions (NA rows give NA results).
-#' @param row_xy    rows x 2 (longitude, latitude) of each row.
+#' @param row_xy    rows x 2 (longitude, latitude) each row's distance, bearing, ties and radii
+#'        are measured from (offset_forward_reverse.R passes the centre of the row's own raster
+#'        cell, so the search runs cell to cell as Gougherty's did and a row whose best cell is
+#'        its own reports 0 km).
 #' @param cell_pos  cells x k FUTURE positions of the search region.
 #' @param cell_id   cell IDs (raster cell numbers) of `cell_pos`'s rows.
 #' @param cell_xy   cells x 2 (longitude, latitude) of the cell centres.
@@ -68,8 +77,8 @@ offset_from_d2 <- function(d2, power) if (power == 2) d2 else sqrt(d2)
 #' @param max_distance_km optional radii: column forward_offset_<d>km = the minimum over cells
 #'        within d km (great-circle, haversine) of the row; NA when no cell lies that close.
 #' @return data.table, one row per input row: forward_offset, target_index, target_cell,
-#'   target_longitude, target_latitude, distance_km, bearing_deg, n_tied, target_on_edge and
-#'   one forward_offset_<d>km column per radius.
+#'   target_longitude, target_latitude, distance_km, bearing_deg (NA at 0 km), n_tied,
+#'   target_on_edge and one forward_offset_<d>km column per radius.
 forward_offsets <- function(row_pos, row_xy, cell_pos, cell_id, cell_xy, cell_on_edge,
                             value_fn, max_distance_km = numeric(0), na_rm = FALSE) {
   row_pos <- as.matrix(row_pos); row_xy <- as.matrix(row_xy)
@@ -103,10 +112,10 @@ forward_offsets <- function(row_pos, row_xy, cell_pos, cell_id, cell_xy, cell_on
     data.table::set(out, i = same, j = "target_cell", value = as.numeric(cell_id[t]))
     data.table::set(out, i = same, j = "target_longitude", value = cell_xy[t, 1])
     data.table::set(out, i = same, j = "target_latitude", value = cell_xy[t, 2])
-    data.table::set(out, i = same, j = "distance_km",
-                    value = geosphere::distGeo(row_xy[u, ], cell_xy[t, ]) / 1000)
+    dist_km <- geosphere::distGeo(row_xy[u, ], cell_xy[t, ]) / 1000
+    data.table::set(out, i = same, j = "distance_km", value = dist_km)
     data.table::set(out, i = same, j = "bearing_deg",
-                    value = geosphere::bearing(row_xy[u, ], cell_xy[t, ]))
+                    value = .offset_bearing(row_xy[u, ], cell_xy[t, ], dist_km))
     data.table::set(out, i = same, j = "n_tied", value = length(tied))
     data.table::set(out, i = same, j = "target_on_edge", value = isTRUE(cell_on_edge[t]))
     if (length(max_distance_km)) {
@@ -132,9 +141,10 @@ forward_offsets <- function(row_pos, row_xy, cell_pos, cell_id, cell_xy, cell_on
 #' @param donor_xy  donors x 2 coordinates.
 #' @param donor_order integer rank breaking ties left after distance (e.g. by site, sample).
 #' @param value_fn  function(row_index, donor_index) -> the method's exact offset of the pair.
-#' @return data.table: reverse_offset, donor_index, donor_distance_km, donor_bearing_deg, n_tied
-#'   (the number of DISTINCT donor positions at the minimum: samples of one site that share a
-#'   cell are one position, not a tie).
+#' @return data.table: reverse_offset, donor_index, donor_distance_km, donor_bearing_deg (NA
+#'   when the donor stands where the row does, the row itself above all), n_tied (the number of
+#'   DISTINCT donor positions at the minimum: samples of one site that share a cell are one
+#'   position, not a tie).
 reverse_offsets <- function(row_pos, row_xy, donor_pos, donor_xy, donor_order, value_fn,
                             na_rm = FALSE) {
   row_pos <- as.matrix(row_pos); row_xy <- as.matrix(row_xy)
@@ -159,10 +169,10 @@ reverse_offsets <- function(row_pos, row_xy, donor_pos, donor_xy, donor_order, v
     }
     data.table::set(out, i = r, j = "reverse_offset", value = value_fn(r, best))
     data.table::set(out, i = r, j = "donor_index", value = as.integer(best))
-    data.table::set(out, i = r, j = "donor_distance_km",
-                    value = geosphere::distGeo(row_xy[r, ], donor_xy[best, ]) / 1000)
+    dist_km <- geosphere::distGeo(row_xy[r, ], donor_xy[best, ]) / 1000
+    data.table::set(out, i = r, j = "donor_distance_km", value = dist_km)
     data.table::set(out, i = r, j = "donor_bearing_deg",
-                    value = geosphere::bearing(row_xy[r, ], donor_xy[best, ]))
+                    value = .offset_bearing(row_xy[r, ], donor_xy[best, ], dist_km))
     data.table::set(out, i = r, j = "n_tied", value = length(unique(donor_key[tied])))
   }
   out

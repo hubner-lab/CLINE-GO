@@ -401,3 +401,74 @@ rda_project <- function(space, env_df, center, scale) {
 rda_offset_rows <- function(sp, sf, w) {
   sqrt(rowSums(sweep((sp - sf), 2, w, `*`)^2))
 }
+
+#' The constrained-axis count the offset job kept (rda_axes_used of rda_offset_diagnostics.tsv).
+rda_axes_used <- function(diag_path) {
+  d <- data.table::fread(diag_path, colClasses = 'character')
+  K <- suppressWarnings(as.integer(d$value[d$key == 'rda_axes_used']))
+  if (length(K) != 1L || is.na(K)) stop('FATAL: no rda_axes_used in ', diag_path)
+  K
+}
+
+# ── Jobs that rebuild a local offset (offset_forward_reverse.R, offset_random_null.R) ──────
+
+#' A per-sample climate site table (download_climate_present.R and merge_climate_future.R write
+#' them keyed by `sample`).
+offset_read_site_table <- function(path) {
+  tab <- data.table::fread(path, colClasses = c(sample = 'character'))
+  if (!'sample' %in% names(tab)) stop('FATAL: ', path, ' has no `sample` column. Re-run mode=structure.')
+  tab
+}
+
+#' The rows (site, sample, longitude, latitude) of a site table, from the metadata, in the
+#' table's own row order.
+offset_site_rows <- function(site_tab, samples, site_path, samples_path) {
+  i <- match(site_tab$sample, samples$sample)
+  if (anyNA(i)) {
+    stop('FATAL: ', sum(is.na(i)), ' sample(s) of ', site_path, ' have no row in ', samples_path)
+  }
+  data.table::data.table(site = samples$site[i], sample = site_tab$sample,
+                         longitude = samples$longitude[i], latitude = samples$latitude[i])
+}
+
+#' The future site tables' predictor columns, each checked to list the present table's samples
+#' in its order.
+offset_future_site_tables <- function(paths, pres_tab, predictors, present_path) {
+  lapply(paths, function(f) {
+    fut <- offset_read_site_table(f)
+    if (!identical(fut$sample, pres_tab$sample)) {
+      stop('FATAL: ', present_path, ' and ', f, ' do not list the same samples in the same order.')
+    }
+    fut[, predictors, with = FALSE]
+  })
+}
+
+#' The self-check of every job that rebuilds a method's local offset: the rebuilt per-sample
+#' offset must be the stored genetic_offset_site.tsv's, sample by sample, to a relative `tol`.
+#' Stops otherwise (the stored table is stale or was made from other inputs). Returns the stored
+#' offsets in `samples`' order, invisibly.
+offset_check_local <- function(rebuilt, samples, stored_path, tol) {
+  stored <- data.table::fread(stored_path, colClasses = c(site = 'character', sample = 'character'))
+  idx <- match(samples, stored$sample)
+  if (anyNA(idx)) stop('FATAL: samples missing from ', stored_path)
+  st <- stored$genetic_offset[idx]
+  one_sided <- is.na(st) != is.na(rebuilt)
+  if (any(one_sided)) {
+    stop(sprintf('FATAL: %d sample(s) have a local offset in only one of %s and this rebuild (e.g. %s)',
+                 sum(one_sided), stored_path,
+                 paste(utils::head(samples[one_sided], 3), collapse = ', ')))
+  }
+  both <- !is.na(st) & !is.na(rebuilt)
+  if (any(both)) {
+    rel <- max(abs(rebuilt[both] - st[both])) / max(max(abs(st[both])), .Machine$double.xmin)
+    message(sprintf('INFO: local offset rebuilt vs %s: max relative difference %.3g (tolerance %.0e)',
+                    basename(stored_path), rel, tol))
+    if (!is.finite(rel) || rel > tol) {
+      stop(sprintf(paste0('FATAL: the local offset rebuilt from the model differs from %s ',
+                          '(relative %.3g > %.0e). The stored table is stale or was made from ',
+                          'other inputs: re-run the offset rule first.'),
+                   stored_path, rel, tol))
+    }
+  }
+  invisible(st)
+}

@@ -89,6 +89,34 @@ test_that("Gradient Forest: forward and reverse offset per sample, and the rever
                  rev$reverse_offset, tolerance = 1e-6)
 })
 
+test_that("forward distances run from the sample's cell centre, reverse ones between accessions", {
+    d <- withr::local_tempdir()
+    w <- fx_offset_world(d)
+    # site A's three samples moved off their cell's centre (34.15, 31.15), still inside the cell
+    meta <- data.table::fread(w$meta, colClasses = c(site = "character", sample = "character"))
+    meta[site == "A", `:=`(longitude = c(34.12, 34.13, 34.18), latitude = c(31.13, 31.12, 31.17))]
+    write_tsv(meta, w$meta)
+    gf <- gf_local(d, w)
+    out <- fr_out(d, "jit")
+    expect_ok(run_wrapper("offset_forward_reverse.R",
+                          fr_args(w, "gradient_forest", gf$model, gf$site, out, list(extrap = "TRUE"))))
+    fwd <- read_fr(out$fwd); rev <- read_fr(out$rev)
+    r <- terra::rast(w$raster)
+    origin <- terra::xyFromCell(r, terra::cellFromXY(r, as.matrix(fwd[, .(longitude, latitude)])))
+    target <- as.matrix(fwd[, .(target_longitude, target_latitude)])
+    expect_equal(fwd$distance_km, geosphere::distGeo(origin, target) / 1000)
+    a <- fwd$site == "A"
+    expect_equal(unname(origin[a, , drop = FALSE]), matrix(c(34.15, 31.15), sum(a), 2, byrow = TRUE))
+    expect_identical(data.table::uniqueN(fwd[a, distance_km]), 1L)   # one cell, one search
+    # reverse: from the sample's own coordinates to the donor's
+    expect_equal(rev$donor_distance_km,
+                 geosphere::distGeo(as.matrix(rev[, .(longitude, latitude)]),
+                                    as.matrix(rev[, .(donor_longitude, donor_latitude)])) / 1000)
+    # no direction where the two ends coincide, a direction everywhere else
+    expect_identical(is.na(fwd$bearing_deg), fwd$distance_km == 0)
+    expect_identical(is.na(rev$donor_bearing_deg), rev$donor_distance_km == 0)
+})
+
 test_that("a stored local offset that the model does not reproduce stops the job", {
     d <- withr::local_tempdir()
     w <- fx_offset_world(d)

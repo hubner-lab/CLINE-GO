@@ -3,8 +3,10 @@
 # method x SNP set x spatial tag, every future scenario in one job.
 #
 #   forward  per sample (its present position): the minimum offset to every future cell of
-#            the map; the target cell, its distance (geosphere::distGeo) and initial bearing,
-#            the number of tied cells, whether the target lies on the map's outer edge, and
+#            the map; the target cell, its distance (geosphere::distGeo) and initial bearing
+#            from the centre of the sample's own cell (cell to cell, as Gougherty searched:
+#            a sample whose best future cell is its own reports 0 km and no bearing), the
+#            number of tied cells, whether the target lies on the map's outer edge, and
 #            optionally the minimum within each migration radius.
 #   reverse  per sample (its future position): the minimum offset to the present positions of
 #            the sampled accessions (the donors), and which donor reaches it; plus a raster of
@@ -113,12 +115,6 @@ template <- rast(PRESENT_RASTER)[[1]]
 present_all <- fread(PRESENT_ALL) %>% dplyr::select(ID, !!PREDICTORS)
 future_all  <- lapply(FUTURE_ALL, function(f) fread(f) %>% dplyr::select(ID, !!PREDICTORS))
 
-read_site_table <- function(path) {
-    tab <- fread(path, colClasses = c('sample' = 'character'))
-    if (!'sample' %in% names(tab)) stop('FATAL: ', path, ' has no `sample` column. Re-run mode=structure.')
-    tab
-}
-
 # ── method adapters: positions, exact pair values, local offsets ────────────────────────
 # Each returns rows (site, sample, longitude, latitude in its own row order), the present
 # positions P of the rows, and per scenario: future positions F of the rows, the paired search
@@ -158,25 +154,9 @@ adapt_gf <- function() {
     list(rows = rows, scen = scen, power = 1, na_rm = TRUE, tol = 1e-12)
 }
 
-site_rows_from <- function(site_tab) {
-    rows <- merge(data.table(sample = site_tab$sample, .ord = seq_len(nrow(site_tab))),
-                  samples[, .(site, sample, longitude, latitude)], by = 'sample', all.x = TRUE)
-    rows <- rows[order(.ord)][, .ord := NULL]
-    if (anyNA(rows$site)) {
-        stop('FATAL: ', sum(is.na(rows$site)), ' sample(s) of ', PRESENT_SITE, ' have no row in ', SAMPLES)
-    }
-    setcolorder(rows, c('site', 'sample', 'longitude', 'latitude'))
-    rows
-}
-
+site_rows_from <- function(site_tab) offset_site_rows(site_tab, samples, PRESENT_SITE, SAMPLES)
 future_site_tables <- function(pres_tab) {
-    lapply(FUTURE_SITE, function(f) {
-        fut <- read_site_table(f)
-        if (!identical(fut$sample, pres_tab$sample)) {
-            stop('FATAL: ', PRESENT_SITE, ' and ', f, ' do not list the same samples in the same order.')
-        }
-        fut %>% dplyr::select(!!PREDICTORS)
-    })
+    offset_future_site_tables(FUTURE_SITE, pres_tab, PREDICTORS, PRESENT_SITE)
 }
 
 adapt_go <- function() {
@@ -193,7 +173,7 @@ adapt_go <- function() {
     B <- eff$effects[cand, , drop = FALSE]
     scale_fn <- go_scale_fn(eff$scaler)
     space <- go_space(B)
-    pres_tab <- read_site_table(PRESENT_SITE)
+    pres_tab <- offset_read_site_table(PRESENT_SITE)
     if (!identical(pres_tab$sample, eff$env_samples)) {
         stop('FATAL: ', PRESENT_SITE, ' lists other samples than the LFMM2 fit in ', MODEL)
     }
@@ -219,9 +199,7 @@ adapt_go <- function() {
 
 adapt_rda <- function() {
     source("/pipeline/scripts/R/utils/emmax_core.R")   # load_pca_covariates()
-    diag_dt <- fread(RDA_DIAG, colClasses = 'character')
-    K <- as.integer(diag_dt[key == 'rda_axes_used', value])
-    if (length(K) != 1L || is.na(K)) stop('FATAL: no rda_axes_used in ', RDA_DIAG)
+    K <- rda_axes_used(RDA_DIAG)
     lfmm_imp <- as.matrix(fread(LFMM_IMP))
     snp_ids <- offset_snp_ids(VCFSNP, chr_as_character = TRUE)   # as rda_offset.R
     if (ncol(lfmm_imp) != length(snp_ids)) stop('FATAL: ', LFMM_IMP, ' and ', VCFSNP, ' disagree on the SNP count')
@@ -231,7 +209,7 @@ adapt_rda <- function() {
     sds <- apply(Y, 2, sd, na.rm = TRUE)
     Y <- Y[, !(sds == 0 | is.na(sds)), drop = FALSE]
     if (ncol(Y) < 3) stop('FATAL: fewer than 3 variable SNPs of ', SIGSNPS, ' -- rda_offset could not have run')
-    pres_tab <- read_site_table(PRESENT_SITE)
+    pres_tab <- offset_read_site_table(PRESENT_SITE)
     if (nrow(pres_tab) != nrow(Y)) stop('FATAL: ', PRESENT_SITE, ' and ', LFMM_IMP, ' disagree on the sample count')
     env_p_raw <- pres_tab %>% dplyr::select(!!PREDICTORS)
     covariates <- NULL
@@ -270,6 +248,15 @@ ad <- switch(METHOD,
 rows <- ad$rows
 row_xy <- as.matrix(rows[, .(longitude, latitude)])
 donor_order <- frank(rows, site, sample, ties.method = 'first')
+# Forward distances, bearings, ties and radii run from the centre of each sample's own raster
+# cell: GF's position is that cell's, and the site tables of GO and RDA hold its climate (unless
+# the sample sat on a missing pixel). Reverse distances run sample to donor, both accessions.
+row_cell <- terra::cellFromXY(template, row_xy)
+row_cell_xy <- matrix(NA_real_, nrow(rows), 2)
+if (any(!is.na(row_cell))) row_cell_xy[!is.na(row_cell), ] <- terra::xyFromCell(template, row_cell[!is.na(row_cell)])
+if (anyNA(row_cell)) {
+    message('WARNING: ', sum(is.na(row_cell)), ' sample(s) lie outside the map grid and get no forward offset')
+}
 
 # ── per scenario ─────────────────────────────────────────────────────────────────────────
 for (i in seq_len(N_SCEN)) {
@@ -278,31 +265,12 @@ for (i in seq_len(N_SCEN)) {
                     nrow(rows), length(s$cell_id)))
 
     # Self-check: the local offset rebuilt here must be the stored one, sample by sample.
-    stored <- fread(LOCAL_SITE[i], colClasses = c(site = 'character', sample = 'character'))
-    st <- stored$genetic_offset[match(rows$sample, stored$sample)]
-    if (anyNA(match(rows$sample, stored$sample))) stop('FATAL: samples missing from ', LOCAL_SITE[i])
-    both <- !is.na(st) & !is.na(s$local)
-    if (any(is.na(st) != is.na(s$local))) {
-        stop(sprintf('FATAL: %d sample(s) have a local offset in only one of %s and this rebuild (e.g. %s)',
-                     sum(is.na(st) != is.na(s$local)), LOCAL_SITE[i],
-                     paste(head(rows$sample[is.na(st) != is.na(s$local)], 3), collapse = ', ')))
-    }
-    if (any(both)) {
-        rel <- max(abs(s$local[both] - st[both])) / max(max(abs(st[both])), .Machine$double.xmin)
-        message(sprintf('INFO: local offset rebuilt vs %s: max relative difference %.3g (tolerance %.0e)',
-                        basename(LOCAL_SITE[i]), rel, ad$tol))
-        if (!is.finite(rel) || rel > ad$tol) {
-            stop(sprintf(paste0('FATAL: the local offset rebuilt from the model differs from %s ',
-                                '(relative %.3g > %.0e). The stored table is stale or was made from ',
-                                'other inputs: re-run the offset rule before forward/reverse.'),
-                         LOCAL_SITE[i], rel, ad$tol))
-        }
-    }
+    offset_check_local(s$local, rows$sample, LOCAL_SITE[i], ad$tol)
 
     cell_xy <- terra::xyFromCell(template, s$cell_id)
     on_edge <- cells_on_grid_edge(s$cell_id, nrow(template), ncol(template))
 
-    fw <- forward_offsets(s$P_search, row_xy, s$F_cells_search, s$cell_id, cell_xy, on_edge,
+    fw <- forward_offsets(s$P_search, row_cell_xy, s$F_cells_search, s$cell_id, cell_xy, on_edge,
                           s$fwd_value, MAX_KM, ad$na_rm)
     rv <- reverse_offsets(s$F_rows_search, row_xy, s$P_search, row_xy, donor_order,
                           s$rev_value, ad$na_rm)
