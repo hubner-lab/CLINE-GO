@@ -81,8 +81,9 @@ class TestOffsetMapCompanions(_Loaded):
     """The app's Pies | Points | Ranks control expects all three offset maps per run."""
 
     def test_every_points_map_has_a_ranks_map(self):
+        # the LOCAL offset's maps only: the reverse offset's map has pies and points, no ranks
         mala = self.targets["maladaptation"]
-        points = [t for t in mala if t.endswith("genetic_offset_piemap_points.png")]
+        points = [t for t in mala if t.rsplit("/", 1)[-1] == "genetic_offset_piemap_points.png"]
         self.assertGreater(len(points), 0)
         for p in points:
             with self.subTest(points=p):

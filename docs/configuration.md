@@ -504,19 +504,38 @@ Maladaptation:
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `enabled` | Write `genetic_offset_forward.tsv`, `genetic_offset_reverse.tsv` and `genetic_offset_reverse_map.tsv` beside each `genetic_offset_site.tsv` | `false` |
+| `enabled` | Write `genetic_offset_forward.tsv`, `genetic_offset_reverse.tsv` and `genetic_offset_reverse_map.tsv` beside each `genetic_offset_site.tsv`, and (unless `Maladaptation.emit_plots: false`) their maps beside the local offset's maps | `false` |
 | `max_distance_km` | Migration radii in km (a list or a comma string). Each adds a column `forward_offset_<d>km`: the lowest offset among the future cells within that great-circle distance of the sample, NA when none is that close. Gougherty et al. tested 50, 100, 250, 500 and 1000 km | none |
 
 What the tables hold (one row per sample, with its site, as in `genetic_offset_site.tsv`):
 
-- **Forward offset**: the lowest offset from the sample's present position to any future cell of the map. Then `target_cell`, `target_longitude`/`target_latitude`, `distance_km` (geodesic, `geosphere::distGeo`) and `bearing_deg` (initial bearing, `geosphere::bearing`, -180 to 180) locate that cell; `n_tied` counts the cells sharing the minimum (frequent with Gradient Forest, whose turnover functions are step-shaped); `target_on_edge` is TRUE when the cell lies on the map's outer row or column, so the best future climate may lie beyond the map.
-- **Reverse offset**: the lowest offset from the sample's future position to the present position of any sampled accession (the donors, the sample itself included). `donor_site`/`donor_sample` name the donor, `donor_distance_km`/`donor_bearing_deg` locate it, `n_tied` counts tied donor positions.
+- **Forward offset**: the lowest offset from the sample's present position to any future cell of the map. Then `target_cell`, `target_longitude`/`target_latitude`, `distance_km` (geodesic, `geosphere::distGeo`) and `bearing_deg` (initial bearing, `geosphere::bearing`, -180 to 180) locate that cell, measured from the centre of the sample's own cell (cell to cell, as Gougherty et al. searched): a sample whose best future cell is its own reads 0 km and no bearing. `n_tied` counts the cells sharing the minimum (frequent with Gradient Forest, whose turnover functions are step-shaped); `target_on_edge` is TRUE when the cell lies on the map's outer row or column, so the best future climate may lie beyond the map.
+- **Reverse offset**: the lowest offset from the sample's future position to the present position of any sampled accession (the donors, the sample itself included). `donor_site`/`donor_sample` name the donor, `donor_distance_km`/`donor_bearing_deg` locate it from the sample's own coordinates (no bearing when the donor stands where the sample does, as the sample itself does), `n_tied` counts tied donor positions.
 - **Reverse map**: the same reverse offset for every future cell of the map, as a headerless grid like `genetic_offset_map.tsv`. High values are novel climates: no sampled genotype is pre-adapted to them.
 - `local_offset` repeats the sample's local offset. Reverse never exceeds it, nor does forward when the sample's own future cell is in the map.
+- **Maps** (PNG and SVG in the scenario's plot folder, unless `Maladaptation.emit_plots: false`): `genetic_offset_reverse_piemap_pies` and `genetic_offset_reverse_piemap_points` draw the reverse map as the local offset's piemap and its points companion are drawn (no zoom map); `genetic_offset_forward_map` draws an arrow from each sample's cell to its target cell, coloured by the forward offset, over the map's land cells. A sample whose best future cell is its own is a point without an arrow; an arrow ending on the map's edge is dashed.
 
 How it departs from Gougherty et al.: the search region is the map crop (`Map.climate_extent`: the sample bounding box ± `Map.gap`), not a continent, so widen the crop to let forward targets lie farther away; the reverse donors are the sampled accessions, not every present cell of a species range; tied minima go to the cell nearest the sample, then to the lowest cell ID, never to a random draw. Under `Climate.source: custom` the map holds the sampled cells only.
 
-The tables come from their own rules (`offset_forward_reverse`, plus `geometric_lfmm_effects`, one LFMM2 fit shared by every set's geometric offset), which never touch the offset rules: switching the key on adds jobs to a finished tree and reruns nothing. Each job first rebuilds the local offset from what the offset rule left (the Gradient Forest model; the RDA offset's axis count in `rda_offset_diagnostics.tsv`) and stops unless it equals the stored `genetic_offset_site.tsv`: a table made by older code or other inputs must be rerun first.
+**`Maladaptation.random_sets`** (sibling of `methods`): the random-SNP null of every offset. Off by default.
+
+```yaml
+Maladaptation:
+  random_sets:
+    n: 20       # draws per SNP set; 0 = off, otherwise at least 2
+    seed: 1     # draw d uses seed + d - 1
+```
+
+For each SNP set the run fits offsets on, rule `random_snp_draws` draws `n` random sets of the set's size (its SNPs that are columns of the imputed matrix and not removed), uniformly from the matrix's other SNPs, with no matching on allele frequency, LD or position. The draws go to `_intermediate/random_sets/<set>/n<n>_seed<seed>/draws.tsv` (draw, seed, column, SNPID; n and seed in the path, so changing either reruns the draws and the null even under `--rerun-triggers mtime`), outside the SNP-set store, so `snp_sets: all`, `snp_sets_summary.tsv` and the app's set picker never take them for sets. Rule `offset_random_null` then runs every draw through each method and compares the order of the sites:
+
+- **How a draw is run**: Gradient Forest refits a forest on the draw's SNPs, seeded with the draw's seed (the set itself keeps its saved model); the geometric offset takes the draw's rows of the LFMM2 effects of `geometric_lfmm_effects`; the RDA offset refits on the draw's SNPs with the axis count the set's RDA kept (`rda_axes_used`), capped at the draw's rank, without a permutation test per draw.
+- **`genetic_offset_null_sites.tsv`**: the mean offset of each site, draw 0 being the set itself, then every usable draw.
+- **`genetic_offset_null.tsv`**, one row per draw: `seed`, `n_snps`, `status` (`ok`; `empty_forest` when no SNP of a Gradient Forest draw has a positive R²; `too_few_snps` when fewer than 3 SNPs of an RDA draw vary; `no_constrained_axis`; `no_offset`; `constant_offset`), `tau_b` (Kendall tau-b with the set over sites) and its `tau_b_p`, and `tau_b_loo` (tau-b with the mean rank of the other draws).
+- **`genetic_offset_null_summary.tsv`**, one row: `n_draws`, `n_usable`, `n_snps`, `n_sites`, `tau_b_consensus` (the set against the mean rank of all usable draws), `loo_p` = (1 + number of draws whose `tau_b_loo` is at most `tau_b_consensus`) / (1 + `n_usable`), and the medians of `tau_b_loo` and `tau_b`. A small `loo_p` says the set orders the sites less like random SNPs than random SNPs order them like each other.
+
+Like forward/reverse, each job first rebuilds the set's local offset and stops unless it equals the stored `genetic_offset_site.tsv`; the rules never touch the offset rules. A Gradient Forest refit costs as much as the set's own fit, so `n: 20` on a large panel adds 20 forests per set and spatial tag.
+
+The forward/reverse tables come from their own rules (`offset_forward_reverse`, plus `geometric_lfmm_effects`, one LFMM2 fit shared by every set's geometric offset), the maps from `plot_offset_reverse_piemap` and `plot_offset_forward_map`, and none of them touches the offset rules or the local maps: switching the key on adds jobs to a finished tree and reruns nothing. Each job first rebuilds the local offset from what the offset rule left (the Gradient Forest model; the RDA offset's axis count in `rda_offset_diagnostics.tsv`) and stops unless it equals the stored `genetic_offset_site.tsv`: a table made by older code or other inputs must be rerun first.
 
 ---
 
@@ -664,10 +683,13 @@ Set `GFF.go_field: "NULL"` to skip enrichment.
 │
 ├── Maladaptation/
 │   ├── plots/gradient_forest/{run_label}_{spatial_tag}/
-│   │   └── cumulative_importance, overall_importance, genetic_offset_piemap[_{tajima_d,pi_diversity}]
+│   │   ├── cumulative_importance, overall_importance
+│   │   └── {scenario}/genetic_offset_piemap_{notrait,points,ranks,tajima_d,pi_diversity}
+│   │       └── genetic_offset_{reverse_piemap_{pies,points},forward_map}   # Maladaptation.forward_reverse
 │   ├── tables/gradient_forest/{run_label}_{spatial_tag}/{scenario}/
 │   │   ├── genetic_offset_{map,site}.tsv
-│   │   └── genetic_offset_{forward,reverse,reverse_map}.tsv   # Maladaptation.forward_reverse
+│   │   ├── genetic_offset_{forward,reverse,reverse_map}.tsv   # Maladaptation.forward_reverse
+│   │   └── genetic_offset_null{,_sites,_summary}.tsv          # Maladaptation.random_sets
 │   └── tables/snp_sets_summary.tsv        # every stored SNP set and whether this run used it
 │
 ├── pipeline_summary.tsv                   # all modes append here
@@ -677,7 +699,8 @@ Set `GFF.go_field: "NULL"` to skip enrichment.
 │   ├── {name}.geno, .lfmm, .vcfsnp
 │   └── {name}.snmfProject/
 │
-└── _intermediate/                         # internal: samples/, annotation/, {method}/, qs_cache/
+└── _intermediate/                         # internal: samples/, annotation/, {method}/, qs_cache/,
+                                           # random_sets/<set>/n<n>_seed<seed>/draws.tsv (Maladaptation.random_sets)
     ├── region_params.json                 # per-region Shiny parameter persistence
     ├── run_records/                       # {mode}.json + history.jsonl: what each mode ran with (see Run records)
     └── snp_sets/                          # curated SNP sets read by mode=maladaptation

@@ -542,6 +542,166 @@ rule offset_forward_reverse:
             {params.revras_arg} > {log} 2>&1
         """
 
+# Their maps (forward_reverse x emit_plots), files beside the local offset's maps.
+rule plot_offset_reverse_piemap:
+    """The reverse offset of every future cell (offset_forward_reverse's raster) as a piemap:
+    view 'pies' (each site's K-cluster pie) or 'points' (the sites only), drawn by plot_piemap.R
+    as the local offset's map and its points companion are. No zoom map: zoom is the local
+    map's view."""
+    wildcard_constraints:
+        view = r"pies|points"
+    input:
+        offset_raster = lambda wc: mala_offset_reverse_raster(wc.method, wc.run_label, wc.spatial_tag, wc.scenario),
+        samples       = W['metadata_climate_valid'],
+        clusters      = clusters_table(K_BEST)
+    output:
+        png = mala_offset_reverse_piemap('{method}', '{run_label}', '{spatial_tag}', '{view}', '{scenario}'),
+        svg = mala_offset_reverse_piemap('{method}', '{run_label}', '{spatial_tag}', '{view}', '{scenario}', ext='svg')
+    params:
+        pie_alpha      = PIEMAP_ALPHA,
+        pop_label      = PIEMAP_SHOW_LABELS,
+        pop_label_size = PIEMAP_LABEL_SIZE,
+        pie_scale      = PIEMAP_PIE_SCALE,
+        plot_dir       = lambda wc: mala_offset_plot_dir(wc.method, wc.run_label, wc.spatial_tag, wc.scenario),
+        # the plot object's .qs beside this run's raster: in the shared INTER root every job
+        # would write the same file
+        inter_dir      = lambda wc: f"{mala_inter_dir(wc.method, wc.run_label, wc.spatial_tag)}{wc.scenario}/",
+        use_points     = lambda wc: 'T' if wc.view == 'points' else 'F'
+    log: f"{LOGDIR}maladaptation/plot_offset_reverse_piemap_{{method}}_{{run_label}}_{{spatial_tag}}_{{scenario}}_{{view}}.log"
+    shell:
+        """
+        Rscript /pipeline/scripts/plot_piemap.R \
+            {input.offset_raster} 1 "Reverse offset" \
+            {input.samples} {input.clusters} \
+            NULL NULL \
+            {params.pie_alpha} {params.pop_label} {params.pop_label_size} \
+            {params.plot_dir} {params.inter_dir} \
+            genetic_offset_reverse_piemap_{wildcards.view} NULL {params.pie_scale} Clusters \
+            {params.use_points} > {log} 2>&1
+        """
+
+rule plot_offset_forward_map:
+    """Forward offset as arrows from each sample's cell to the future cell reaching its minimum,
+    coloured by the forward offset, over the map's land cells."""
+    input:
+        forward        = lambda wc: mala_offset_forward(wc.method, wc.run_label, wc.spatial_tag, wc.scenario),
+        present_raster = W['climate_raster']
+    output:
+        png = mala_offset_forward_map('{method}', '{run_label}', '{spatial_tag}', '{scenario}'),
+        svg = mala_offset_forward_map('{method}', '{run_label}', '{spatial_tag}', '{scenario}', ext='svg')
+    params:
+        qs = lambda wc: f"{mala_inter_dir(wc.method, wc.run_label, wc.spatial_tag)}{wc.scenario}/genetic_offset_forward_map.qs"
+    log: f"{LOGDIR}maladaptation/plot_offset_forward_map_{{method}}_{{run_label}}_{{spatial_tag}}_{{scenario}}.log"
+    shell:
+        """
+        Rscript /pipeline/scripts/plot_offset_forward.R \
+            {input.forward} {input.present_raster} \
+            {output.png} {output.svg} {params.qs} > {log} 2>&1
+        """
+
+# ── Random-SNP null (Maladaptation.random_sets) ──────────────────────────────────────────
+# Beside the offset rules for the same reason as forward/reverse. One set of draws per stored set
+# (shared by every method, so the methods face the same random SNPs); per method x set x tag the
+# draws run through the method and their site order is compared with the candidate's.
+rule random_snp_draws:
+    """n random SNP sets of one stored set's size, drawn uniformly from the SNPs outside it."""
+    input:
+        sigsnps = lambda wc: snp_set_file(wc.run_label),
+        vcfsnp  = W['vcfsnp_imp_full'],
+        removed = W['removed_full']
+    output: random_snp_draws_file('{run_label}')
+    params:
+        n    = RS_N,
+        seed = RS_SEED
+    log: f"{LOGDIR}maladaptation/random_snp_draws_{{run_label}}.log"
+    shell:
+        """
+        Rscript /pipeline/scripts/draw_random_snp_sets.R \
+            {input.sigsnps} {input.vcfsnp} {input.removed} {params.n} {params.seed} \
+            {output} > {log} 2>&1
+        """
+
+def _null_inputs(wc):
+    """What one method's null reads: the draws, the matrix labels and the set (every method);
+    GF its candidate model, the matrix it refits on, the all-cell climate tables its samples'
+    cells come from and, spatial, the dbMEM vectors; the geometric offset its LFMM2 effects; the
+    RDA offset the matrix, its diagnostics (the axis count) and the PCs it conditions on; GO and
+    RDA the future site tables."""
+    m = wc.method
+    d = {'draws': random_snp_draws_file(wc.run_label), 'vcfsnp': W['vcfsnp_imp_full'],
+         'removed': W['removed_full'], 'sigsnps': snp_set_file(wc.run_label)}
+    if m == 'gradient_forest':
+        d.update(model=mala_model(m, wc.run_label, wc.spatial_tag, 'adaptive'),
+                 lfmm=W['lfmm_imp_full_climate'], present_all=O['climate_all'],
+                 future_all=[climate_future_all(s) for s in SCENARIO_NAMES],
+                 present_raster=W['climate_raster'])
+        if wc.spatial_tag == 'spatial':
+            d.update(dbmem=O['climate_dbmem_vectors'], dbmem_selected=O['climate_vp_selected'])
+        return d
+    d['future_site'] = [climate_future_site(s) for s in SCENARIO_NAMES]
+    if m == 'geometric_offset':
+        d['model'] = go_lfmm_effects_file()
+        return d
+    d['lfmm'] = W['lfmm_imp_full_climate']
+    d['rda_diag'] = f"{mala_table_dir(m, wc.run_label, wc.spatial_tag)}rda_offset_diagnostics.tsv"
+    if rdo_cfg(m)['condition_pcs'] > 0:
+        d.update(pca=W['pca_projections'], samples_order=W['samples_order'],
+                 climate_valid=W['climate_valid_samples'])
+    return d
+
+def _inputs_joined_or_null(name):
+    """A list input (one file per scenario) as one comma-separated argument, or NULL."""
+    return lambda wc, input: ','.join(getattr(input, name)) if hasattr(input, name) else 'NULL'
+
+rule offset_random_null:
+    """The random-SNP null of one method x set x tag, every scenario in one job."""
+    input:
+        unpack(_null_inputs),
+        present_site = O['climate_site'],
+        samples      = W['metadata_climate_valid'],
+        local_site   = lambda wc: [mala_offset_site_values(wc.method, wc.run_label, wc.spatial_tag, s)
+                                   for s in SCENARIO_NAMES]
+    output:
+        sites   = expand(mala_offset_null_sites('{{method}}', '{{run_label}}', '{{spatial_tag}}', '{scenario}'), scenario=SCENARIO_NAMES),
+        draws   = expand(mala_offset_null('{{method}}', '{{run_label}}', '{{spatial_tag}}', '{scenario}'), scenario=SCENARIO_NAMES),
+        summary = expand(mala_offset_null_summary('{{method}}', '{{run_label}}', '{{spatial_tag}}', '{scenario}'), scenario=SCENARIO_NAMES)
+    params:
+        model          = _input_or_null('model'),
+        lfmm           = _input_or_null('lfmm'),
+        rda_diag       = _input_or_null('rda_diag'),
+        pca            = _input_or_null('pca'),
+        samples_order  = _input_or_null('samples_order'),
+        climate_valid  = _input_or_null('climate_valid'),
+        dbmem          = _input_or_null('dbmem'),
+        dbmem_selected = _input_or_null('dbmem_selected'),
+        present_all    = _input_or_null('present_all'),
+        present_raster = _input_or_null('present_raster'),
+        fut_site_arg   = _inputs_joined_or_null('future_site'),
+        fut_all_arg    = _inputs_joined_or_null('future_all'),
+        condition_pcs  = lambda wc: rdo_cfg(wc.method)['condition_pcs'] if wc.method.startswith('rda_offset') else 0,
+        extrap         = lambda wc: ('TRUE' if GF_EXTRAP else 'FALSE') if wc.method == 'gradient_forest' else 'NULL',
+        ntree          = lambda wc: NTREE if wc.method == 'gradient_forest' else 'NULL',
+        cor_threshold  = lambda wc: COR_THRESHOLD if wc.method == 'gradient_forest' else 'NULL',
+        predictors     = MALA_PREDICTORS,
+        scenarios      = ','.join(SCENARIO_NAMES),
+        local_arg      = lambda wc, input:  ','.join(input.local_site),
+        sites_arg      = lambda wc, output: ','.join(output.sites),
+        draws_arg      = lambda wc, output: ','.join(output.draws),
+        summary_arg    = lambda wc, output: ','.join(output.summary)
+    threads: CPU
+    log: f"{LOGDIR}maladaptation/offset_random_null_{{method}}_{{run_label}}_{{spatial_tag}}.log"
+    shell:
+        """
+        Rscript /pipeline/scripts/offset_random_null.R \
+            {wildcards.method} {params.model} {params.lfmm} {input.vcfsnp} {input.removed} \
+            {input.sigsnps} {params.rda_diag} {params.condition_pcs} {params.pca} \
+            {params.samples_order} {params.climate_valid} {params.predictors} {params.extrap} \
+            {params.ntree} {params.cor_threshold} {params.dbmem} {params.dbmem_selected} \
+            {input.present_site} {params.fut_site_arg} {params.present_all} {params.fut_all_arg} \
+            {params.present_raster} {input.samples} {params.local_arg} {input.draws} {threads} \
+            {params.scenarios} {params.sites_arg} {params.draws_arg} {params.summary_arg} > {log} 2>&1
+        """
+
 # Cumulative importance plot
 rule plot_gf_cumimp:
     """Plot cumulative importance curves for adaptive (and optionally neutral) GF model."""

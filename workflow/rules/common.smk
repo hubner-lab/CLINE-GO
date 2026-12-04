@@ -906,6 +906,35 @@ FR_ENABLED, FR_MAX_DISTANCE_KM = _parse_forward_reverse(_mala_cfg.get('forward_r
 # The radii as the script's argument: '50,100' (an integer radius without '.0'), or NULL.
 FR_MAX_DISTANCE_ARG = ','.join(f"{v:g}" for v in FR_MAX_DISTANCE_KM) or 'NULL'
 
+# RANDOM-SNP NULL -- opt-in, off by default (n: 0). n random SNP sets of each candidate set's size
+# (plain uniform draws from the SNPs outside it; draw d under seed + d - 1), run through every
+# offset method beside the candidate (rules random_snp_draws, offset_random_null). The leave-one-out
+# p compares draws with each other, so a null needs at least 2; 20 is the documented suggestion.
+def _parse_random_sets(raw):
+    cfg = raw or {}
+    if not isinstance(cfg, dict):
+        raise ValueError(f"Maladaptation.random_sets must be a mapping with `n` and `seed`; got {raw!r}")
+    unknown = set(cfg) - {'n', 'seed'}
+    if unknown:
+        raise ValueError(f"Maladaptation.random_sets: unknown key(s) {sorted(unknown)} (known: n, seed)")
+    values = {}
+    for key, default in (('n', 0), ('seed', 1)):
+        v = cfg.get(key, default)
+        if v is None:
+            v = default
+        if isinstance(v, bool) or not (isinstance(v, int) or (isinstance(v, float) and v.is_integer())):
+            raise ValueError(f"Maladaptation.random_sets.{key} must be a whole number; got {v!r}")
+        values[key] = int(v)
+    n, seed = values['n'], values['seed']
+    if n < 0 or n == 1:
+        raise ValueError(f"Maladaptation.random_sets.n must be 0 (off) or at least 2; got {n}")
+    if not (0 <= seed and seed + max(n, 1) - 1 <= 2**31 - 1):
+        raise ValueError(f"Maladaptation.random_sets.seed must be >= 0 and leave seed + n - 1 "
+                         f"within R's integer range; got {seed}")
+    return n, seed
+
+RS_N, RS_SEED = _parse_random_sets(_mala_cfg.get('random_sets'))
+
 # Validate and derive active maladaptation methods from config
 _mala_methods_cfg = config.get('Maladaptation', {}).get('methods', {})
 _unknown_mala = set(_mala_methods_cfg.keys()) - set(MALADAPTATION_METHODS.keys())
@@ -2245,9 +2274,43 @@ def mala_offset_reverse_map(method, run_label, spatial_tag, scenario):
 def mala_offset_reverse_raster(method, run_label, spatial_tag, scenario):
     return f"{mala_inter_dir(method, run_label, spatial_tag)}{scenario}/reverse_offset_raster.tif"
 
+# Their maps, PNG + SVG beside each other in the scenario's plot folder. The names never start
+# with genetic_offset_piemap_: that prefix is the local map's variants (the app's path builder,
+# the zoom glob).
+def mala_offset_reverse_piemap(method, run_label, spatial_tag, view, scenario, ext='png'):
+    """The reverse map over every future cell: view 'pies' (each site's K-cluster pie) or
+    'points' (the sites only), as the local offset's map and its points companion."""
+    return f"{mala_offset_plot_dir(method, run_label, spatial_tag, scenario)}genetic_offset_reverse_piemap_{view}.{ext}"
+
+def mala_offset_forward_map(method, run_label, spatial_tag, scenario, ext='png'):
+    """Forward offset as arrows: from each sample's cell to the future cell reaching its minimum."""
+    return f"{mala_offset_plot_dir(method, run_label, spatial_tag, scenario)}genetic_offset_forward_map.{ext}"
+
 def go_lfmm_effects_file():
     """Set-independent LFMM2 effects of every locus for the geometric offset (one fit)."""
     return f"{INTER}geometric_offset/lfmm2_effects.qs"
+
+# Random-SNP null (Maladaptation.random_sets). The draws live OUTSIDE the SNP-set store
+# (snp_set_dir), so `snp_sets: all`, the app's set picker and snp_sets_summary never see them.
+# n and seed are IN the path: they are params of random_snp_draws, and under --rerun-triggers mtime
+# (every finished tree) a changed param reruns nothing, so a new n would keep the old draws and
+# null tables. A new path is a missing file: the draws job runs and the null follows it.
+def random_snp_draws_file(run_label):
+    """The n random draws matched to one stored set: draw, seed, column, SNPID."""
+    return f"{INTER}random_sets/{run_label}/n{RS_N}_seed{RS_SEED}/draws.tsv"
+
+def mala_offset_null_sites(method, run_label, spatial_tag, scenario):
+    """Site-mean offsets of the candidate (draw 0) and of every usable random draw (long)."""
+    return f"{mala_offset_table_dir(method, run_label, spatial_tag, scenario)}genetic_offset_null_sites.tsv"
+
+def mala_offset_null(method, run_label, spatial_tag, scenario):
+    """One row per random draw: seed, SNP count, status, Kendall tau-b with the candidate and
+    leave-one-out tau-b with the other draws."""
+    return f"{mala_offset_table_dir(method, run_label, spatial_tag, scenario)}genetic_offset_null.tsv"
+
+def mala_offset_null_summary(method, run_label, spatial_tag, scenario):
+    """One row: usable draws, the candidate's tau-b with the random consensus, leave-one-out p."""
+    return f"{mala_offset_table_dir(method, run_label, spatial_tag, scenario)}genetic_offset_null_summary.tsv"
 
 # Future-climate paths, addressed by scenario.
 # DEFAULT_SCENARIO reproduces the pre-scenario filenames exactly, so a
@@ -3464,6 +3527,9 @@ def get_targets(mode):
             targets.append(O['density_future'])
 
         for set_name in ACTIVE_SNP_SETS:
+            # Random-SNP null (opt-in): one set of draws per stored set, shared by every method
+            if RS_N > 0:
+                targets.append(random_snp_draws_file(set_name))
             for method in ACTIVE_MALA_METHODS:
                 _mflags = MALADAPTATION_METHODS[method]
                 for spatial_tag in mala_spatial_tags(method):
@@ -3507,6 +3573,19 @@ def get_targets(mode):
                                 mala_offset_forward(method, set_name, spatial_tag, scenario),
                                 mala_offset_reverse(method, set_name, spatial_tag, scenario),
                                 mala_offset_reverse_map(method, set_name, spatial_tag, scenario),
+                            ]
+                            if MALA_EMIT_PLOTS:
+                                targets += [
+                                    mala_offset_reverse_piemap(method, set_name, spatial_tag, 'pies', scenario),
+                                    mala_offset_reverse_piemap(method, set_name, spatial_tag, 'points', scenario),
+                                    mala_offset_forward_map(method, set_name, spatial_tag, scenario),
+                                ]
+                        # Random-SNP null (opt-in): tables, never plots, so not gated on emit_plots
+                        if RS_N > 0:
+                            targets += [
+                                mala_offset_null_sites(method, set_name, spatial_tag, scenario),
+                                mala_offset_null(method, set_name, spatial_tag, scenario),
+                                mala_offset_null_summary(method, set_name, spatial_tag, scenario),
                             ]
                         if MALA_EMIT_PLOTS:
                             targets += [

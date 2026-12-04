@@ -54,6 +54,52 @@ test_that("plot_piemap.R's ranks map labels each site with its offset rank at it
     expect_identical(toupper(pal), c("#095786", "#AE0000"))
 })
 
+test_that("plot_offset_forward.R draws one arrow per cell pair, from the sample's cell centre", {
+    skip_if_not(dir.exists(SCRIPTS), "scripts/ not mounted")
+    d <- withr::local_tempdir()
+    f <- heavy_forward_inputs(d)
+    qs_path <- file.path(d, "inter", "fwd.qs")
+    res <- run_wrapper("plot_offset_forward.R",
+                       c(f[2], f[1], file.path(d, "fwd.png"), file.path(d, "fwd.svg"), qs_path),
+                       wd = d)
+    expect_identical(res$status, 0L, info = res$output)
+    expect_match(res$output, paste0("2 arrow(s); 1 sample cell(s) have their best future climate ",
+                                    "in place; 1 arrow(s) end on the map edge"), fixed = TRUE)
+    expect_false(grepl("Removed [0-9]+ rows", res$output))   # sea cells are dropped quietly
+
+    g <- qs::qread(qs_path)
+    geoms <- vapply(g$layers, function(l) class(l$geom)[1], character(1))
+    # structure only: no text layered on the map
+    expect_false(any(geoms %in% c("GeomText", "GeomLabel", "GeomTextRepel", "GeomLabelRepel")))
+    seg <- g$layers[geoms == "GeomSegment"]
+    expect_length(seg, 2L)                                   # a dark halo under each arrow
+    a <- as.data.frame(seg[[2]]$data)
+    a <- a[order(a$forward_offset), ]
+    # A's two samples share a cell and a target: one arrow, from the cell's centre (34.45 E,
+    # 31.45 N; the table's distance starts there), not from either sample's coordinates. B's best
+    # cell is its own: no arrow. S06 has no forward offset: nothing.
+    expect_identical(nrow(a), 2L)
+    expect_equal(unlist(a[1, c("x", "y", "xend", "yend")], use.names = FALSE),
+                 c(34.45, 31.45, 34.75, 31.75))
+    expect_identical(as.character(a$edge), c("no", "yes"))   # C's target is the corner cell
+    pts <- as.data.frame(g$layers[geoms == "GeomPoint"][[2]]$data)
+    expect_identical(nrow(pts), 3L)
+    expect_true(any(abs(pts$x - 34.65) < 1e-9 & abs(pts$y - 31.15) < 1e-9))   # B, a point only
+    # the manuscript's map gradient, blue (low) to red (high); the edge legend only when needed
+    pal <- g$scales$get_scales("colour")$palette(c(0, 1))
+    expect_identical(toupper(pal), c("#095786", "#AE0000"))
+    expect_identical(g$scales$get_scales("linetype")$guide, "legend")
+
+    # no sample with a forward offset: an empty-state map, not a crash
+    t <- data.table::fread(f[2])[, forward_offset := NA_real_]
+    empty <- write_tsv(t, file.path(d, "empty_forward.tsv"))
+    res <- run_wrapper("plot_offset_forward.R",
+                       c(empty, f[1], file.path(d, "e.png"), file.path(d, "e.svg"),
+                         file.path(d, "e.qs")), wd = d)
+    expect_identical(res$status, 0L, info = res$output)
+    expect_gt(file.size(file.path(d, "e.png")), 0)
+})
+
 test_that("plot_pca.R labels each axis with its variance and marks the Tracy-Widom axes (576d53, fff847)", {
     skip_if_not(dir.exists(SCRIPTS), "scripts/ not mounted")
     d <- withr::local_tempdir()

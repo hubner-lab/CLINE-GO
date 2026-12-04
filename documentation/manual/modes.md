@@ -218,7 +218,15 @@ offset, RDA offset) on each candidate SNP set, and projects it onto future clima
     `genetic_offset_forward.tsv` (per sample, the lowest offset to any future cell of the map,
     with that cell, its distance and bearing), `genetic_offset_reverse.tsv` (per sample, the
     lowest offset from its future to the present of any sampled accession, and which one) and
-    `genetic_offset_reverse_map.tsv` (the same for every future cell of the map)
+    `genetic_offset_reverse_map.tsv` (the same for every future cell of the map); beside each
+    offset map, unless `Maladaptation.emit_plots: false`: `genetic_offset_reverse_piemap_pies.png`
+    and `_points.png` (the reverse map) and `genetic_offset_forward_map.png` (an arrow from each
+    sample's cell to its forward target)
+  - with `Maladaptation.random_sets.n` above 0, beside each site table: `genetic_offset_null.tsv`
+    (per random draw of the set's size, Kendall tau-b of its site order with the set's),
+    `genetic_offset_null_sites.tsv` (the site offsets of the set and of every draw) and
+    `genetic_offset_null_summary.tsv` (the set against the draws' consensus and its leave-one-out
+    p); the draws themselves are `_intermediate/random_sets/<set>/n<n>_seed<seed>/draws.tsv`
 
 ```{code-block} text
 |run_own_maladaptation|

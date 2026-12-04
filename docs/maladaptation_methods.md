@@ -196,6 +196,19 @@ Where CLINE-GO departs from Gougherty et al.:
 - **Ties**: identical minima (common with GF, whose turnover functions are flat between splits and outside the training range) go to the cell nearest the sample, as in Gougherty, then to the lowest cell ID, not to a random draw.
 - **Positions per sample** are taken as each method's local offset takes them (GF at the sample's raster cell, GO and RDA from the per-sample climate site table), and every job first rebuilds the stored local offset and stops if it differs.
 
+Forward distances and bearings run cell to cell, as in Gougherty et al.: from the centre of the sample's own cell to the target cell's centre, so a sample whose best future cell is its own reads 0 km. Reverse distances run from the sample to the donor accession. Where the two ends coincide the bearing is left empty (`geosphere::bearing` returns 180 there).
+
+Maps, beside the local offset's (`Maladaptation.emit_plots`): the reverse map is drawn by `plot_piemap.R` as the local map is, with pies or points (`genetic_offset_reverse_piemap_{pies,points}`); the forward map (`scripts/plot_offset_forward.R`) draws an arrow from each sample's cell to its target cell, coloured by the forward offset over the map's land cells, a point where a sample stays, a dashed arrow where the target is on the map's edge.
+
+### Random-SNP null (implemented 2026-12-04)
+
+Láruson et al. (2022) found that Gradient Forest offsets performed similarly with all loci and with the causal loci only. That motivates comparing a candidate set's offset with the offsets of size-matched sets that are not candidates. `Maladaptation.random_sets` (rules `random_snp_draws`, `offset_random_null`; `scripts/R/lib/random_snp_sets.R`, `scripts/R/lib/offset_null.R`) runs N random sets of the candidate's size through each offset method and compares the order of the sites.
+
+- **Draws**: uniform, without replacement, from the imputed matrix's SNPs outside the set and the removed list; draw d under seed + d - 1. One set of draws per candidate set, shared by the three methods, so they face the same random SNPs.
+- **Fits**: Gradient Forest refits a forest per draw (the draw's seed); the geometric offset takes the draw's rows of one LFMM2 fit, which the set's own offset also uses; the RDA offset refits per draw with the candidate's axis count, capped at the draw's rank, so a weaker draw is not given fewer axes by its own permutation test.
+- **Statistic** (promoted from the Trifolium paper pack's `loo_dist()`): site means of the offset; Kendall tau-b of each draw with the candidate; of each draw with the mean rank of the other draws (leave-one-out); of the candidate with the mean rank of all draws; empirical p = (1 + #(leave-one-out tau-b <= candidate's)) / (1 + N). A small p: the candidate orders the sites less like random SNPs than random SNPs order them like each other.
+- **What it does not show**: the draws are matched in size only, not in allele frequency, LD or genomic position, so a candidate set rich in rare or linked SNPs differs from its draws for those reasons too. The test is about the order of the sites, not about the size of the offsets, and it says nothing about forward or reverse offset. A Gradient Forest draw in which no SNP has a positive R² has no offset; it is counted, not used (`status`).
+
 ### Data contract compatibility (CLINE-GO pipeline)
 
 | Method | Present climate | Future climate | Genotype input | Per-site allele freq | Pipeline gap |

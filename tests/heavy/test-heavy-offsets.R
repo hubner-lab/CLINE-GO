@@ -129,3 +129,56 @@ test_that("offset_forward_reverse.R rebuilds the geometric offset from the LFMM2
     expect_false(identical(bad$status, 0L))
     expect_match(bad$output, "was fitted on predictors")
 })
+
+# The random-SNP null of the geometric offset (offset_random_null.R): each draw is its rows of the
+# set-independent LFMM2 effects, so draw 0 must rebuild genetic.gap()'s site offsets and every
+# draw is usable; the draws come from draw_random_snp_sets.R.
+test_that("offset_random_null.R: the geometric offset's null from the LFMM2 effects", {
+    skip_if_not(dir.exists(SCRIPTS), "scripts/ not mounted")
+    d <- withr::local_tempdir()
+    w <- fx_offset_world(d)
+    set <- write_tsv(data.table::data.table(SNPID = c("1:1000", "1:2000", "1:3000", "2:1000", "2:2000")),
+                     file.path(d, "set5.tsv"))
+    eff <- file.path(d, "lfmm2_effects.qs")
+    res <- run_wrapper("geometric_lfmm_effects.R",
+                       c(w$lfmm, w$vcfsnp, w$site_pres, "bio_1,bio_12", "2", "TRUE", eff))
+    expect_identical(res$status, 0L, info = res$output)
+    o <- file.path(d, c("go_site.tsv", "go_map.tsv", "go_offset.tif", "go_imp.png", "go_diag.tsv"))
+    res <- run_wrapper("geometric_offset.R",
+                       c(w$lfmm, w$vcfsnp, w$removed, set, w$site_pres, w$site_fut,
+                         w$all_pres, w$all_fut, w$raster, w$meta, "bio_1,bio_12", "2", "TRUE",
+                         o[1], o[2], o[3], o[4], "s1", o[5]))
+    expect_identical(res$status, 0L, info = res$output)
+    draws <- file.path(d, "draws.tsv")
+    res <- run_wrapper("draw_random_snp_sets.R", c(set, w$vcfsnp, w$removed, "6", "3", draws))
+    expect_identical(res$status, 0L, info = res$output)
+
+    out <- file.path(d, c("null_sites.tsv", "null.tsv", "null_summary.tsv"))
+    res <- run_wrapper("offset_random_null.R",
+                       c("geometric_offset", eff, "NULL", w$vcfsnp, w$removed, set, "NULL", "0",
+                         "NULL", "NULL", "NULL", "bio_1,bio_12", "NULL", "NULL", "NULL", "NULL",
+                         "NULL", w$site_pres, w$site_fut, "NULL", "NULL", "NULL", w$meta, o[1],
+                         draws, "2", "s1", out[1], out[2], out[3]))
+    expect_identical(res$status, 0L, info = res$output)
+    expect_match(res$output, "local offset rebuilt vs go_site.tsv")
+    per <- data.table::fread(out[2]); smry <- data.table::fread(out[3])
+    sites <- data.table::fread(out[1], colClasses = c(site = "character"))
+    expect_identical(per$status, rep("ok", 6))
+    expect_identical(smry$n_usable, 6L)
+    stored <- data.table::fread(o[1], colClasses = c(site = "character"))
+    expect_equal(sites[draw == 0][order(site), offset],
+                 stored[, .(m = mean(genetic_offset)), keyby = site]$m)
+    expect_equal(smry$loo_p, (1 + sum(per$tau_b_loo <= smry$tau_b_consensus)) / 7)
+    # draw 1 is its own rows of the effects: the same offset genetic.gap() gives that set
+    dr <- data.table::fread(draws, colClasses = c(SNPID = "character"))
+    set1 <- write_tsv(dr[draw == 1, .(SNPID)], file.path(d, "set_draw1.tsv"))
+    o1 <- file.path(d, c("d1_site.tsv", "d1_map.tsv", "d1_offset.tif", "d1_imp.png", "d1_diag.tsv"))
+    res <- run_wrapper("geometric_offset.R",
+                       c(w$lfmm, w$vcfsnp, w$removed, set1, w$site_pres, w$site_fut,
+                         w$all_pres, w$all_fut, w$raster, w$meta, "bio_1,bio_12", "2", "TRUE",
+                         o1[1], o1[2], o1[3], o1[4], "s1", o1[5]))
+    expect_identical(res$status, 0L, info = res$output)
+    gap1 <- data.table::fread(o1[1], colClasses = c(site = "character"))
+    expect_equal(sites[draw == 1][order(site), offset],
+                 gap1[, .(m = mean(genetic_offset)), keyby = site]$m, tolerance = 1e-10)
+})

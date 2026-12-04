@@ -206,6 +206,34 @@ heavy_piemap_site_offsets <- function(d) {
               file.path(d, "genetic_offset_site.tsv"))
 }
 
+# plot_offset_forward.R's inputs: a 10 x 10 lon/lat raster over 34-35 E, 31-32 N (0.1 degree
+# cells, the western column missing: sea) and a forward table as offset_forward_reverse.R writes
+# it. Site A's two samples share the cell centred at 34.45 E 31.45 N and its target (34.75,
+# 31.75); site B's best future cell is its own; site C's target is the grid's corner cell (on the
+# edge); S06 has no forward offset. Returns c(raster, forward table).
+heavy_forward_inputs <- function(d) {
+    r <- terra::rast(nrows = 10, ncols = 10, xmin = 34, xmax = 35, ymin = 31, ymax = 32,
+                     crs = "EPSG:4326")
+    xy <- terra::xyFromCell(r, seq_len(terra::ncell(r)))
+    v <- 20 + xy[, 2] - 31
+    v[xy[, 1] < 34.1] <- NA
+    terra::values(r) <- v
+    names(r) <- "bio_1"
+    ras <- file.path(d, "present.tif")
+    terra::writeRaster(r, ras, overwrite = TRUE)
+    fwd <- data.table::data.table(
+        site = c("A", "A", "B", "C", "C", "D"), sample = sprintf("S%02d", 1:6),
+        longitude = c(34.42, 34.44, 34.65, 34.85, 34.85, 34.25),
+        latitude  = c(31.43, 31.46, 31.15, 31.85, 31.85, 31.25),
+        local_offset = c(0.8, 0.8, 0.1, 1.2, 1.2, NA),
+        forward_offset = c(0.5, 0.5, 0.1, 0.9, 0.9, NA),
+        target_longitude = c(34.75, 34.75, 34.65, 34.95, 34.95, NA),
+        target_latitude  = c(31.75, 31.75, 31.15, 31.95, 31.95, NA))
+    fwd[, target_cell := as.numeric(terra::cellFromXY(r, cbind(target_longitude, target_latitude)))]
+    fwd[, target_on_edge := c(FALSE, FALSE, FALSE, TRUE, TRUE, NA)]
+    c(ras, write_tsv(fwd, file.path(d, "genetic_offset_forward.tsv")))
+}
+
 HEAVY_WRAPPERS <- list(
     list(
         # Release 6 (f3fcce, cdb1a1): round pies, one per site, on a raster (heavy: terra).
@@ -229,6 +257,29 @@ HEAVY_WRAPPERS <- list(
                                    "1", "Clusters", "F", f[6]),
         outputs = function(d) file.path(d, "plots", c("genetic_offset_piemap_ranks.png",
                                                       "genetic_offset_piemap_ranks.svg"))
+    ),
+    list(
+        # The reverse offset's map, as rule plot_offset_reverse_piemap calls it: a single-layer
+        # raster, no zoom, the points view (argument 17).
+        label   = "plot_piemap.R (reverse offset map, points view)",
+        script  = "plot_piemap.R",
+        tools   = character(0),
+        build   = function(d) heavy_piemap_inputs(d),
+        args    = function(d, f) c(f[1], "1", "Reverse offset", f[2], f[3], "NULL", "NULL", "0.6",
+                                   "FALSE", "4", f[4], f[5], "genetic_offset_reverse_piemap_points",
+                                   "NULL", "1", "Clusters", "T"),
+        outputs = function(d) file.path(d, "plots", c("genetic_offset_reverse_piemap_points.png",
+                                                      "genetic_offset_reverse_piemap_points.svg"))
+    ),
+    list(
+        # The forward offset's arrows map (terra, ggspatial).
+        label   = "plot_offset_forward.R (forward offset arrows)",
+        script  = "plot_offset_forward.R",
+        tools   = character(0),
+        build   = function(d) heavy_forward_inputs(d),
+        args    = function(d, f) c(f[2], f[1], file.path(d, "fwd_map.png"),
+                                   file.path(d, "fwd_map.svg"), file.path(d, "inter", "fwd_map.qs")),
+        outputs = function(d) file.path(d, c("fwd_map.png", "fwd_map.svg", "inter/fwd_map.qs"))
     ),
     list(
         # Release 4b (f59f46): the cross-entropy numbers the plot never wrote.
