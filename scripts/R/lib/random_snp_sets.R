@@ -54,3 +54,30 @@ draw_random_snp_columns <- function(pool, size, n, seed) {
                            column = sort(pool[sample.int(length(pool), size)]))
   }))
 }
+
+#' Keep one draws folder per set. The draws live at random_sets/<set>/n<N>_seed<S>/draws.tsv: n and
+#' seed are in the path so that a new n or seed is a missing file even under --rerun-triggers
+#' mtime. A folder left from an earlier n or seed breaks that on the way back: its draws.tsv is
+#' older than the null tables (fixed names), so returning to that n or seed would schedule nothing
+#' and the null tables would keep the later draws' result. Once `out` is written, the set's other
+#' n<N>_seed<S> folders therefore go, and a return to any of them is a missing file again.
+#'
+#' Only when `out`'s own folder is named n<N>_seed<S> (any other output path, e.g. a test's, is
+#' left alone), and only sibling DIRECTORIES named that way: nothing else in the set's folder is
+#' touched. Stops when a folder cannot be removed.
+#'
+#' @param out the draws.tsv just written.
+#' @return the removed folders' paths, character(0) when there were none.
+prune_earlier_draws <- function(out) {
+  pattern <- "^n[0-9]+_seed[0-9]+$"
+  own <- basename(dirname(out))
+  if (!grepl(pattern, own)) return(character(0))
+  set_dir <- dirname(dirname(out))
+  siblings <- list.dirs(set_dir, full.names = FALSE, recursive = FALSE)
+  stale <- file.path(set_dir, setdiff(siblings[grepl(pattern, siblings)], own))
+  for (p in stale) {
+    unlink(p, recursive = TRUE, expand = FALSE)
+    if (dir.exists(p)) stop("could not remove the earlier draws folder ", p)
+  }
+  stale
+}

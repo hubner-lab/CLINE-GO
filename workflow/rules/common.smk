@@ -2294,7 +2294,9 @@ def go_lfmm_effects_file():
 # (snp_set_dir), so `snp_sets: all`, the app's set picker and snp_sets_summary never see them.
 # n and seed are IN the path: they are params of random_snp_draws, and under --rerun-triggers mtime
 # (every finished tree) a changed param reruns nothing, so a new n would keep the old draws and
-# null tables. A new path is a missing file: the draws job runs and the null follows it.
+# null tables. A new path is a missing file: the draws job runs and the null follows it. The draws
+# script then removes the set's other n*_seed* folders (prune_earlier_draws()), so a RETURN to an
+# earlier n or seed is a missing file too, not an existing table older than the null.
 def random_snp_draws_file(run_label):
     """The n random draws matched to one stored set: draw, seed, column, SNPID."""
     return f"{INTER}random_sets/{run_label}/n{RS_N}_seed{RS_SEED}/draws.tsv"

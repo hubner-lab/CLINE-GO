@@ -97,6 +97,25 @@ test_that("draws: the set's usable size, outside the set, one seed per draw", {
     expect_match(bad$output, "fewer than the set")
 })
 
+test_that("draws: written in the pipeline's layout, the set's earlier n/seed folders are removed", {
+    d <- withr::local_tempdir()
+    w <- null_world(d)
+    set_dir <- file.path(d, "random_sets", "set5")
+    old <- file.path(set_dir, "n3_seed1")
+    dir.create(old, recursive = TRUE)
+    writeLines(c("draw\tseed\tcolumn\tSNPID", "1\t1\t4\t1:4000"), file.path(old, "draws.tsv"))
+    dir.create(file.path(set_dir, "keep_dir"))
+    writeLines("x", file.path(set_dir, "keep.txt"))
+    x <- run_draws(d, w, out = file.path(set_dir, "n4_seed11", "draws.tsv"))
+    expect_ok(x$res)
+    expect_match(x$res$output, "removed the draws of an earlier n or seed", fixed = TRUE)
+    expect_identical(data.table::fread(x$path)[, .N, by = draw]$N, rep(5L, 4))
+    expect_false(dir.exists(old))
+    expect_true(dir.exists(file.path(set_dir, "keep_dir")))
+    expect_true(file.exists(file.path(set_dir, "keep.txt")))
+    expect_setequal(list.files(set_dir), c("n4_seed11", "keep_dir", "keep.txt"))
+})
+
 test_that("Gradient Forest: forests refitted per draw, the candidate from its own model", {
     d <- withr::local_tempdir()
     w <- null_world(d)

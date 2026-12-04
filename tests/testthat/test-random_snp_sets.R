@@ -36,6 +36,35 @@ test_that("a pool smaller than the set, or a set with nothing to match, stops", 
     expect_error(draw_random_snp_columns(1:3, size = 0L, n = 2L, seed = 1L), "no usable SNP")
 })
 
+test_that("one draws folder per set: the earlier n/seed folders go, nothing else does", {
+    d <- withr::local_tempdir()
+    set_dir <- file.path(d, "random_sets", "gea.default")
+    mk <- function(...) { p <- file.path(set_dir, ...); dir.create(p, recursive = TRUE); p }
+    old1 <- mk("n3_seed1"); writeLines("draw", file.path(old1, "draws.tsv"))
+    old2 <- mk("n20_seed7")
+    own  <- mk("n5_seed1"); out <- file.path(own, "draws.tsv"); writeLines("draw", out)
+    keep_dirs <- c(mk("n5_seed1_old"), mk("xn3_seed1"), mk("notes"))
+    file.create(file.path(set_dir, c("n9_seed9", "readme.txt")))   # files, never removed
+    removed <- prune_earlier_draws(out)
+    expect_setequal(removed, c(old1, old2))
+    expect_false(any(dir.exists(c(old1, old2))))
+    expect_true(file.exists(out))
+    expect_true(all(dir.exists(keep_dirs)))
+    expect_true(all(file.exists(file.path(set_dir, c("n9_seed9", "readme.txt")))))
+    # the only folder left of the pattern is the current one: a second call removes nothing
+    expect_identical(prune_earlier_draws(out), character(0))
+})
+
+test_that("an output outside an n<N>_seed<S> folder prunes nothing", {
+    d <- withr::local_tempdir()
+    sib <- file.path(d, "n3_seed1")
+    dir.create(sib)
+    dir.create(file.path(d, "results"))
+    expect_identical(prune_earlier_draws(file.path(d, "results", "draws.tsv")), character(0))
+    expect_identical(prune_earlier_draws(file.path(d, "draws.tsv")), character(0))
+    expect_true(dir.exists(sib))
+})
+
 test_that("labels keep the chromosome as text; an empty list has none", {
     d <- withr::local_tempdir()
     f <- file.path(d, "geno.vcfsnp")

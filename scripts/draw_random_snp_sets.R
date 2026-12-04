@@ -4,7 +4,9 @@
 # allele-frequency or LD matching, from the imputed matrix's columns outside the set and outside
 # the .removed list; draw d under set.seed(SEED + d - 1) (scripts/R/lib/random_snp_sets.R). The
 # draws are written outside the SNP-set store, so `Maladaptation.snp_sets: all`, the app's set
-# picker and snp_sets_summary.tsv never take them for sets.
+# picker and snp_sets_summary.tsv never take them for sets. Once the table is written, the set's
+# draws from an earlier n or seed (its other n<N>_seed<S> folders) are removed, so that returning to
+# one of them redraws under --rerun-triggers mtime too (prune_earlier_draws()).
 #
 # Arg order (6 positional):
 #  1 SIGSNPS  the set's selected_snps.tsv
@@ -15,7 +17,8 @@
 #  6 OUT      draws.tsv: draw, seed, column (1-based column of the matrix), SNPID
 
 suppressPackageStartupMessages(library(data.table))
-source("/pipeline/scripts/R/lib/random_snp_sets.R")   # random_set_pool(), draw_random_snp_columns()
+source("/pipeline/scripts/R/lib/random_snp_sets.R")   # random_set_pool(), draw_random_snp_columns(),
+                                                      # prune_earlier_draws()
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 6) stop("draw_random_snp_sets.R: expected 6 arguments, got ", length(args))
@@ -42,3 +45,6 @@ dir.create(dirname(OUT), recursive = TRUE, showWarnings = FALSE)
 fwrite(draws, OUT, sep = '\t')
 message(sprintf('INFO: %d draw(s) of %d SNPs, seeds %d-%d, written to %s', N, p$size, SEED,
                 SEED + N - 1L, OUT))
+for (old in prune_earlier_draws(OUT)) {
+  message('INFO: removed the draws of an earlier n or seed: ', old)
+}
