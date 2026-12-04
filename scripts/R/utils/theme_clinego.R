@@ -126,6 +126,36 @@ scale_fill_clinego <- function(...) {
     ggplot2::scale_fill_manual(values = CLINEGO_CATEGORICAL, ...)
 }
 
+#' The map raster's fill scale in CLINEGO_MAP_GRADIENT. With `clip` NULL it is min-max, every
+#' map's scale (exactly the scale_fill_gradientn() call plot_piemap.R always made). With `clip`
+#' a quantile (Maladaptation.clipped_scale: 0.99), the colours run from the minimum of the map's
+#' cell `values` to that quantile: the cells above it take the top colour, and the legend's top
+#' break is the quantile, labelled ">= value" (the app's help note says why). A map whose quantile
+#' is not above its minimum (near-constant) keeps min-max. The clamp is written out, not
+#' scales::squish: this file is one of the app's shared libs, and the app declares no scales.
+#' @noRd
+clinego_map_fill_scale <- function(values = NULL, clip = NULL) {
+    if (is.null(clip)) {
+        return(ggplot2::scale_fill_gradientn(colours = CLINEGO_MAP_GRADIENT, na.value = NA))
+    }
+    v  <- values[is.finite(values)]
+    lo <- if (length(v)) min(v) else NA_real_
+    hi <- if (length(v)) unname(stats::quantile(v, clip, names = FALSE)) else NA_real_
+    if (!isTRUE(hi > lo)) {
+        return(ggplot2::scale_fill_gradientn(colours = CLINEGO_MAP_GRADIENT, na.value = NA))
+    }
+    clamp  <- function(x, range = c(0, 1), ...) pmin(pmax(x, range[1]), range[2])
+    # pretty breaks inside the range, none crowding the top one
+    inner  <- pretty(c(lo, hi), n = 4)
+    inner  <- inner[inner >= lo & inner < hi - 0.08 * (hi - lo)]
+    breaks <- c(inner, hi)
+    labels <- format(breaks, digits = 3, trim = TRUE)
+    labels[length(labels)] <- paste0("≥", labels[length(labels)])
+    ggplot2::scale_fill_gradientn(colours = CLINEGO_MAP_GRADIENT, na.value = NA,
+                                  limits = c(lo, hi), oob = clamp,
+                                  breaks = breaks, labels = labels)
+}
+
 #' Save a ggplot as both PNG and SVG with one call — the pair every
 #' pipeline plot script writes. Hoisted out of pregea_varpart.R (the only
 #' script that had it) so pregea_rda_setup.R's 5 duplicated ggsave() pairs

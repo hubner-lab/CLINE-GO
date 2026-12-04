@@ -37,6 +37,13 @@ USE_POINTS = if (length(args) >= 17) toupper(substr(args[17], 1, 1)) == 'T' else
 # Optional: a genetic_offset_site.tsv (site, sample, genetic_offset). When given, each site is
 # drawn as its offset rank (1 = highest site-mean offset) instead of a pie: the ranks map.
 SITE_RANK_TABLE = if (length(args) >= 18) args[18] else "NULL"
+# Optional: a quantile in (0, 1) (Maladaptation.clipped_scale: 0.99). The raster's colours then stop
+# at that quantile of the map's cells (of the zoomed cells for the zoom map), clinego_map_fill_scale();
+# NULL or absent keeps min-max.
+FILL_CLIP_ARG = if (length(args) >= 19) args[19] else "NULL"
+FILL_CLIP = if (FILL_CLIP_ARG %in% c("NULL", "")) NULL else suppressWarnings(as.numeric(FILL_CLIP_ARG))
+if (!is.null(FILL_CLIP) && !isTRUE(FILL_CLIP > 0 && FILL_CLIP < 1))
+  stop("ERROR: FILL_CLIP (argument 19) must be a quantile between 0 and 1, or NULL; got ", FILL_CLIP_ARG)
 #################################
 
 set.seed(42)
@@ -138,7 +145,8 @@ create_piemap <- function(samples,
                           legend_map_title = 'Value',
                           pie_fill_label = 'Clusters',
                           use_points = FALSE,
-                          site_ranks = NULL) {
+                          site_ranks = NULL,
+                          fill_clip = NULL) {
 
   # Calculate pie size range if not provided
   if (is.null(pie_size_range)) {
@@ -184,10 +192,19 @@ create_piemap <- function(samples,
                    round(pie_size_range$max_radius, 4), ']'))
   }
 
-  # Raster in the manuscript's map gradient (CLINEGO_MAP_GRADIENT, theme_clinego.R), min-max
+  # Raster in the manuscript's map gradient (CLINEGO_MAP_GRADIENT, theme_clinego.R): min-max, or
+  # stopped at the fill_clip quantile of this map's cells (clinego_map_fill_scale())
+  cell_values <- NULL
+  if (!is.null(fill_clip)) {
+    cell_values <- as.vector(terra::values(raster_layer, na.rm = TRUE))
+    q <- unname(stats::quantile(cell_values, fill_clip, names = FALSE))
+    message(sprintf('INFO: colour scale stops at the %g quantile of %d cells: %.4g (min %.4g, max %.4g; %.2f%% of cells above)',
+                    fill_clip, length(cell_values), q, min(cell_values), max(cell_values),
+                    100 * mean(cell_values > q)))
+  }
   gPlot <- ggplot() +
     layer_spatial(raster_layer, aes(fill = after_stat(band1))) +
-    scale_fill_gradientn(colours = CLINEGO_MAP_GRADIENT, na.value = NA) +
+    clinego_map_fill_scale(cell_values, fill_clip) +
     labs(fill = legend_map_title)
 
   if (!is.null(site_ranks)) {
@@ -426,7 +443,8 @@ gPlot <- create_piemap(
   legend_map_title = RASTER_LEGEND,
   pie_fill_label = PIE_FILL_LABEL,
   use_points = USE_POINTS,
-  site_ranks = site_ranks
+  site_ranks = site_ranks,
+  fill_clip = FILL_CLIP
 )
 
 # Save outputs (full extent)
@@ -502,7 +520,8 @@ if (REGIONMAP_EXTENT != "NULL" && REGIONMAP_EXTENT != "") {
             legend_map_title = paste0(RASTER_LEGEND, " (Zoomed)"),
             pie_fill_label = PIE_FILL_LABEL,
             use_points = USE_POINTS,
-            site_ranks = site_ranks   # global ranks; only the zoomed sites are drawn
+            site_ranks = site_ranks,  # global ranks; only the zoomed sites are drawn
+            fill_clip = FILL_CLIP     # the zoomed cells' own quantile, as min-max takes their range
         )
 
         # Create coordinate subdirectory for zoomed plots

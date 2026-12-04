@@ -935,6 +935,18 @@ def _parse_random_sets(raw):
 
 RS_N, RS_SEED = _parse_random_sets(_mala_cfg.get('random_sets'))
 
+# CLIPPED COLOUR SCALE -- opt-in, off by default. Beside every min-max offset map (local: pies,
+# the trait variants, points, ranks; reverse: pies, points), a twin q99_{map}.png whose colours stop
+# at the CLIP_QUANTILE of the map's cells (rule plot_offset_map_q99; plot_piemap.R argument 19), so a
+# few extreme cells no longer push the rest of the map into the bottom colour. The app toggles the
+# two. The forward arrows map keeps one scale. The quantile is fixed, not a key.
+MALA_CLIPPED_SCALE = _mala_cfg.get('clipped_scale', False)
+if MALA_CLIPPED_SCALE is None:
+    MALA_CLIPPED_SCALE = False
+if not isinstance(MALA_CLIPPED_SCALE, bool):
+    raise ValueError(f"Maladaptation.clipped_scale must be true or false; got {MALA_CLIPPED_SCALE!r}")
+CLIP_QUANTILE = 0.99
+
 # Validate and derive active maladaptation methods from config
 _mala_methods_cfg = config.get('Maladaptation', {}).get('methods', {})
 _unknown_mala = set(_mala_methods_cfg.keys()) - set(MALADAPTATION_METHODS.keys())
@@ -2286,6 +2298,26 @@ def mala_offset_forward_map(method, run_label, spatial_tag, scenario, ext='png')
     """Forward offset as arrows: from each sample's cell to the future cell reaching its minimum."""
     return f"{mala_offset_plot_dir(method, run_label, spatial_tag, scenario)}genetic_offset_forward_map.{ext}"
 
+# The 99th-percentile twin of a min-max offset map (Maladaptation.clipped_scale): the same map with
+# its colours stopped at CLIP_QUANTILE of its cells, a FILE beside it (never a folder). `map_name` is
+# the min-max map's file stem, one of offset_q99_map_names(). The q99_ PREFIX (not a suffix) keeps
+# every twin out of the min-max names' patterns and globs: genetic_offset_piemap_* stays the local
+# map's variants, and no min-max rule's output can match a twin even without its constraints.
+def mala_offset_map_q99(method, run_label, spatial_tag, map_name, scenario, ext='png'):
+    return f"{mala_offset_plot_dir(method, run_label, spatial_tag, scenario)}q99_{map_name}.{ext}"
+
+def offset_q99_map_names():
+    """The min-max offset maps a run draws that get a twin: the local map's pies, points and
+    ranks (and its Tajima's D / pi variants under Population.calc_stats), and with
+    Maladaptation.forward_reverse the reverse map's pies and points."""
+    names = ['genetic_offset_piemap_notrait', 'genetic_offset_piemap_points',
+             'genetic_offset_piemap_ranks']
+    if CALC_POP_STATS:
+        names += ['genetic_offset_piemap_tajima_d', 'genetic_offset_piemap_pi_diversity']
+    if FR_ENABLED:
+        names += ['genetic_offset_reverse_piemap_pies', 'genetic_offset_reverse_piemap_points']
+    return names
+
 def go_lfmm_effects_file():
     """Set-independent LFMM2 effects of every locus for the geometric offset (one fit)."""
     return f"{INTER}geometric_offset/lfmm2_effects.qs"
@@ -3601,6 +3633,10 @@ def get_targets(mode):
                                     mala_offset_piemap(method, set_name, spatial_tag, 'tajima_d', scenario),
                                     mala_offset_piemap(method, set_name, spatial_tag, 'pi_diversity', scenario),
                                 ]
+                            # 99th-percentile twins of the min-max maps above (opt-in)
+                            if MALA_CLIPPED_SCALE:
+                                targets += [mala_offset_map_q99(method, set_name, spatial_tag, name, scenario)
+                                            for name in offset_q99_map_names()]
 
         # Every stored SNP set and whether this run used it (922fa9)
         targets.append(O['mala_snp_sets_summary'])

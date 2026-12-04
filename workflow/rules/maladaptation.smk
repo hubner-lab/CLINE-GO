@@ -849,3 +849,64 @@ rule plot_gf_offset_piemap_ranks:
             genetic_offset_piemap_ranks {params.regionmap_extent} {params.pie_scale} Clusters F \
             {input.site_values} > {log} 2>&1
         """
+
+# ── 99th-percentile twins (Maladaptation.clipped_scale) ──────────────────────────────────
+# Beside every min-max offset map, the same plot_piemap.R call with its colours stopped at
+# CLIP_QUANTILE of the map's cells (argument 19): the app toggles the two. One rule for every map
+# family, which differ only in their inputs; the min-max rules are untouched, since a new output or
+# argument there would redraw every finished tree's maps.
+def _q99_is_reverse(wc):
+    return wc.offset_map.startswith('genetic_offset_reverse_piemap_')
+
+def _q99_inputs(wc):
+    """The raster the min-max map is drawn from (the local or the reverse offset), the samples and
+    clusters; the trait file of a trait-sized local map; the site table of the ranks map."""
+    raster = mala_offset_reverse_raster if _q99_is_reverse(wc) else mala_offset_raster
+    d = {'offset_raster': raster(wc.method, wc.run_label, wc.spatial_tag, wc.scenario),
+         'samples': W['metadata_climate_valid'], 'clusters': clusters_table(K_BEST)}
+    if wc.offset_map.endswith('_tajima_d'):
+        d['trait_file'] = O['tajima']
+    elif wc.offset_map.endswith('_pi_diversity'):
+        d['trait_file'] = O['pi_div']
+    elif wc.offset_map.endswith('_ranks'):
+        d['site_values'] = mala_offset_site_values(wc.method, wc.run_label, wc.spatial_tag, wc.scenario)
+    return d
+
+rule plot_offset_map_q99:
+    """The 99th-percentile twin of one min-max offset map (local or reverse): colours stop at
+    CLIP_QUANTILE of the map's cells, the cells above take the top colour; the zoom twin, when
+    Map.zoom_extent is set, at that of the zoomed cells (local maps; the reverse map has no zoom)."""
+    wildcard_constraints:
+        offset_map = r"genetic_offset_piemap_(?:notrait|tajima_d|pi_diversity|points|ranks)|genetic_offset_reverse_piemap_(?:pies|points)"
+    input: unpack(_q99_inputs)
+    output:
+        png = mala_offset_map_q99('{method}', '{run_label}', '{spatial_tag}', '{offset_map}', '{scenario}'),
+        svg = mala_offset_map_q99('{method}', '{run_label}', '{spatial_tag}', '{offset_map}', '{scenario}', ext='svg')
+    params:
+        legend         = lambda wc: 'Reverse offset' if _q99_is_reverse(wc) else 'Genetic Offset',
+        trait_path     = lambda wc: (f"{O['tajima']} \"Tajima's D\"" if wc.offset_map.endswith('_tajima_d') else
+                                     f"{O['pi_div']} \"Pi Diversity\"" if wc.offset_map.endswith('_pi_diversity') else
+                                     "NULL NULL"),
+        pie_alpha      = PIEMAP_ALPHA,
+        pop_label      = PIEMAP_SHOW_LABELS,
+        pop_label_size = PIEMAP_LABEL_SIZE,
+        pie_scale      = PIEMAP_PIE_SCALE,
+        plot_dir       = lambda wc: mala_offset_plot_dir(wc.method, wc.run_label, wc.spatial_tag, wc.scenario),
+        # the plot object's .qs beside this run's rasters, as the reverse map's (not the shared root)
+        inter_dir      = lambda wc: f"{mala_inter_dir(wc.method, wc.run_label, wc.spatial_tag)}{wc.scenario}/",
+        zoom           = lambda wc: 'NULL' if _q99_is_reverse(wc) else REGIONMAP_EXTENT,
+        use_points     = lambda wc: 'T' if wc.offset_map.endswith('_points') else 'F',
+        site_table     = lambda wc, input: getattr(input, 'site_values', None) or 'NULL',
+        clip           = CLIP_QUANTILE
+    log: f"{LOGDIR}maladaptation/plot_offset_map_q99_{{method}}_{{run_label}}_{{spatial_tag}}_{{scenario}}_{{offset_map}}.log"
+    shell:
+        """
+        Rscript /pipeline/scripts/plot_piemap.R \
+            {input.offset_raster} 1 "{params.legend}" \
+            {input.samples} {input.clusters} \
+            {params.trait_path} \
+            {params.pie_alpha} {params.pop_label} {params.pop_label_size} \
+            {params.plot_dir} {params.inter_dir} \
+            q99_{wildcards.offset_map} {params.zoom} {params.pie_scale} Clusters {params.use_points} \
+            {params.site_table} {params.clip} > {log} 2>&1
+        """

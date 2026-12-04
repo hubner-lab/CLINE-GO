@@ -109,3 +109,35 @@ test_that("clinego_save_both writes a non-empty PNG and SVG pair", {
         expect_gt(file.size(f), 0)
     }
 })
+
+# clinego_map_fill_scale(): the map raster's colour scale. Min-max is every map's scale; the
+# clipped scale (Maladaptation.clipped_scale) stops at a quantile of the map's cells.
+
+test_that("clinego_map_fill_scale without a clip is the plain min-max gradient", {
+    sc <- clinego_map_fill_scale()
+    expect_s3_class(sc, "ScaleContinuous")
+    expect_null(sc$limits)                                   # ggplot takes the data's range
+    expect_identical(toupper(sc$palette(c(0, 1))), toupper(CLINEGO_MAP_GRADIENT[c(1, 5)]))
+    # values alone change nothing: the clip is what clips
+    expect_null(clinego_map_fill_scale(values = c(1, 50, 1000))$limits)
+})
+
+test_that("clinego_map_fill_scale with a clip stops at that quantile of the cells", {
+    v  <- c(seq(0, 1, length.out = 990), seq(50, 100, length.out = 10))   # 1 % extreme cells
+    sc <- clinego_map_fill_scale(values = c(v, NA, Inf), clip = 0.99)    # NA/Inf are no cells
+    q  <- unname(quantile(v, 0.99))
+    expect_equal(sc$limits, c(0, q))
+    # cells above the quantile take the top colour, below the minimum the bottom one
+    expect_equal(sc$oob(c(-1, 0.5, 80), range = sc$limits), c(0, 0.5, q))
+    # the legend's top break is the quantile, labelled as a floor ("≥")
+    expect_equal(tail(sc$breaks, 1), q)
+    expect_match(tail(sc$labels, 1), "^≥")
+    expect_true(all(head(sc$breaks, -1) < q))
+    expect_identical(length(sc$labels), length(sc$breaks))
+})
+
+test_that("clinego_map_fill_scale keeps min-max on a map with no spread below the quantile", {
+    expect_null(clinego_map_fill_scale(values = rep(3, 100), clip = 0.99)$limits)
+    expect_null(clinego_map_fill_scale(values = c(rep(0, 995), 1:5), clip = 0.99)$limits)
+    expect_null(clinego_map_fill_scale(values = numeric(0), clip = 0.99)$limits)
+})

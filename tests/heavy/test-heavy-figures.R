@@ -131,3 +131,72 @@ test_that("plot_pca.R labels each axis with its variance and marks the Tracy-Wid
     expect_equal(tw$data$variance[1], pc1, tolerance = 0.05)   # one number, shown twice
     expect_identical(tw$labels$y, "Variance explained (%)")
 })
+
+# The 99th-percentile twin (Maladaptation.clipped_scale): plot_piemap.R argument 19. The raster's
+# fill scale is found by kind, not by aesthetic name: in pies mode the clusters' fill is a second
+# (discrete) scale, and ggnewscale renames the raster's aesthetic (fill -> fill_ggnewscale_1).
+raster_fill_scale <- function(g) {
+    s <- Filter(function(s) inherits(s, "ScaleContinuous") && any(grepl("^fill", s$aesthetics)),
+                g$scales$scales)
+    expect_length(s, 1L)
+    s[[1]]
+}
+cells_q99 <- function(r) {
+    v <- as.vector(terra::values(r, na.rm = TRUE))
+    c(min(v), unname(stats::quantile(v, 0.99)))
+}
+
+test_that("plot_piemap.R argument 19 stops the raster's colours at that quantile of its cells", {
+    skip_if_not(dir.exists(SCRIPTS), "scripts/ not mounted")
+    d <- withr::local_tempdir()
+    f <- heavy_piemap_inputs(d)
+    argv <- function(prefix, clip) {
+        c(f[1], "1", "Genetic Offset", f[2], f[3], "NULL", "NULL", "0.6", "FALSE", "4",
+          f[4], f[5], prefix, "NULL", "1", "Clusters", "T", "NULL", clip)
+    }
+    res <- run_wrapper("plot_piemap.R", argv("q99_map", "0.99"), wd = d)
+    expect_identical(res$status, 0L, info = res$output)
+    expect_gt(file.size(file.path(f[4], "q99_map.png")), 0)
+    expect_gt(file.size(file.path(f[4], "q99_map.svg")), 0)
+    sc <- raster_fill_scale(qs::qread(file.path(f[5], "q99_map.qs")))
+    expect_equal(sc$limits, cells_q99(terra::rast(f[1])))
+    expect_match(tail(sc$labels, 1), "^≥")
+    expect_match(res$output, "colour scale stops at the 0.99 quantile", fixed = TRUE)
+
+    # without argument 19 (every min-max call site) the scale takes the data's range
+    res0 <- run_wrapper("plot_piemap.R", head(argv("map_full", "NULL"), 18), wd = d)
+    expect_identical(res0$status, 0L, info = res0$output)
+    expect_null(raster_fill_scale(qs::qread(file.path(f[5], "map_full.qs")))$limits)
+
+    # a quantile outside (0, 1) stops
+    bad <- run_wrapper("plot_piemap.R", argv("map_bad", "1.5"), wd = d)
+    expect_false(identical(bad$status, 0L))
+    expect_match(bad$output, "FILL_CLIP", fixed = TRUE)
+})
+
+test_that("plot_piemap.R's clipped twin of a trait-sized map, and its zoom twin at the zoomed cells' quantile", {
+    skip_if_not(dir.exists(SCRIPTS), "scripts/ not mounted")
+    d <- withr::local_tempdir()
+    f <- heavy_piemap_inputs(d)
+    trait <- write_tsv(data.table::data.table(site = c("A", "B", "C"), tajima_d = c(-1, 0.5, 1.2)),
+                       file.path(d, "tajima_d_by_pop.tsv"))
+    zoom <- "34.5,35.5,30.5,33"                  # sites A and B, not C
+    prefix <- "q99_genetic_offset_piemap_tajima_d"
+    res <- run_wrapper("plot_piemap.R",
+                       c(f[1], "1", "Genetic Offset", f[2], f[3], trait, "Tajima's D", "0.6",
+                         "FALSE", "4", f[4], f[5], prefix, zoom, "1", "Clusters", "F", "NULL",
+                         "0.99"), wd = d)
+    expect_identical(res$status, 0L, info = res$output)
+    r <- terra::rast(f[1])
+    g <- qs::qread(file.path(f[5], paste0(prefix, ".qs")))
+    expect_equal(raster_fill_scale(g)$limits, cells_q99(r))
+    # the pies are sized by the trait: the twin keeps the map's content, only the colours change
+    expect_true(any(vapply(g$layers, function(l) inherits(l$geom, "GeomPolygon"), logical(1))))
+
+    coords <- "34p5_35p5_30p5_33"
+    expect_gt(file.size(file.path(f[4], "zoom", coords, paste0(prefix, ".png"))), 0)
+    gz <- qs::qread(file.path(f[5], paste0(prefix, "_zoom_", coords, ".qs")))
+    zoomed <- terra::crop(r, terra::ext(34.5, 35.5, 30.5, 33))
+    expect_equal(raster_fill_scale(gz)$limits, cells_q99(zoomed))
+    expect_false(isTRUE(all.equal(cells_q99(zoomed), cells_q99(r))))   # its own range, not the map's
+})
