@@ -144,7 +144,7 @@ add_diag("cpu",                CPU)
 # 1. Climate predictors
 ################################################################################
 message("INFO: Reading climate predictors")
-climate_dt <- fread(CLIMATE, sep = '\t', header = TRUE)
+climate_dt <- fread(CLIMATE, sep = '\t', header = TRUE, colClasses = c(sample = "character"))  # ids like 007 stay text (006bf0)
 missing_preds <- setdiff(predictor_names, colnames(climate_dt))
 if (length(missing_preds) > 0) {
     stop("RDA: requested predictor(s) not found in climate table: ",

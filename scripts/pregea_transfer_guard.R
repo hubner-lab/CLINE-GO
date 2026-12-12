@@ -82,7 +82,7 @@ add_row <- function(method, param, value, scope, metric, val, delta, verdict)
     rows[[length(rows) + 1]] <<- data.table(method = method, param = param, value = value, scope = scope,
                                             metric = metric, value_measured = val, delta_vs_pruned = delta, verdict = verdict)
 
-climate_dt <- fread(CLIMATE, sep = "\t", header = TRUE)
+climate_dt <- fread(CLIMATE, sep = "\t", header = TRUE, colClasses = c(sample = "character"))  # ids like 007 stay text (006bf0)
 # The genotype rows follow metadata_climate_valid.tsv; the climate rows must too (006bf0).
 if (!identical(as.character(climate_dt$sample),
                fread(METADATA, sep = "\t", colClasses = c(sample = "character"))$sample))

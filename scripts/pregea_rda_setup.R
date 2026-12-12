@@ -89,7 +89,7 @@ predictor_names <- str_split(PREDICTORS, ',')[[1]] %>% str_trim()
 ################################################################################
 # 1. Load data — same shape as rda.R
 ################################################################################
-climate_dt <- fread(CLIMATE, sep = '\t', header = TRUE)
+climate_dt <- fread(CLIMATE, sep = '\t', header = TRUE, colClasses = c(sample = "character"))  # ids like 007 stay text (006bf0)
 missing_preds <- setdiff(predictor_names, colnames(climate_dt))
 if (length(missing_preds) > 0) stop("preGEA RDA setup: predictor(s) not found: ", paste(missing_preds, collapse = ", "))
 Env <- as.data.frame(climate_dt[, ..predictor_names])  # data.frame, not data.table:
