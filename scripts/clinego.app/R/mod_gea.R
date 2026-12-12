@@ -548,6 +548,18 @@ mod_gea_server <- function(id, project_data, run_trigger = NULL, module = MOD_GE
             do.call(bslib::navset_card_underline, c(list(id = ns("method_tab")), panels))
         })
 
+        # Deduped: both resolve twice on a cold tab -- first the `%||%` fallback,
+        # then the real renderUI-backed input carrying the SAME value -- and each
+        # repeat forced a full per-method Plotly.newPlot. Measured on SIMDATA at
+        # 1680x1050: method_manhattan load renders 3 -> 2. (Deduping the shared
+        # upstreams -- regime_wza, the debounced threshold pair,
+        # effective_method_sigsnps -- was tried and moved nothing, so it was
+        # reverted rather than left in as unproven complexity.)
+        # Defined before per_method_trait: dedupe_reactive() evaluates its reactive
+        # when built, and per_method_trait reads active_method().
+        active_method <- dedupe_reactive(
+            shiny::reactive(input$method_tab %||% methods()[1]))
+
         # Per-method trait selector UI — every trait the ACTIVE method tested, whatever
         # the current threshold (useful for QC / comparison); the current trait is kept
         # when the method has it (09e392)
@@ -569,16 +581,6 @@ mod_gea_server <- function(id, project_data, run_trigger = NULL, module = MOD_GE
             cur <- input$per_method_trait
             if (isTRUE(cur %in% tr)) cur else tr[1]
         }))
-
-        # Deduped: both resolve twice on a cold tab -- first the `%||%` fallback,
-        # then the real renderUI-backed input carrying the SAME value -- and each
-        # repeat forced a full per-method Plotly.newPlot. Measured on SIMDATA at
-        # 1680x1050: method_manhattan load renders 3 -> 2. (Deduping the shared
-        # upstreams -- regime_wza, the debounced threshold pair,
-        # effective_method_sigsnps -- was tried and moved nothing, so it was
-        # reverted rather than left in as unproven complexity.)
-        active_method <- dedupe_reactive(
-            shiny::reactive(input$method_tab %||% methods()[1]))
 
         # Per-method Manhattan overlay — use interactive sig SNPs (avoids pipeline file read)
         per_method_sigsnps_override <- shiny::reactive({
