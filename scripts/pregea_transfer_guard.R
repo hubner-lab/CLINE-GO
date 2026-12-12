@@ -83,6 +83,11 @@ add_row <- function(method, param, value, scope, metric, val, delta, verdict)
                                             metric = metric, value_measured = val, delta_vs_pruned = delta, verdict = verdict)
 
 climate_dt <- fread(CLIMATE, sep = "\t", header = TRUE)
+# The genotype rows follow metadata_climate_valid.tsv; the climate rows must too (006bf0).
+if (!identical(as.character(climate_dt$sample),
+               fread(METADATA, sep = "\t", colClasses = c(sample = "character"))$sample))
+    stop("pregea_transfer_guard.R: ", basename(CLIMATE), " does not list its samples in the order of ",
+         basename(METADATA), ", the genotype rows' order; re-run mode=structure")
 
 ################################################################################
 # LFMM — pruned vs full lambda at the recommended K
@@ -95,7 +100,9 @@ lfmm_lambda_for <- function(geno_path) {
     lambdas <- numeric(0)
     for (tr in predictor_names) {
         env <- climate_dt[[tr]]
-        if (length(env) != nrow(Y)) next
+        if (length(env) != nrow(Y))       # used to skip the trait silently (006bf0)
+            stop("pregea_transfer_guard.R: ", tr, " has ", length(env), " climate rows for ",
+                 nrow(Y), " genotype rows in ", basename(geno_path))
         env <- scale(env)
         mod <- tryCatch(LEA::lfmm2(Y, env = env, K = lfmm_k), error = function(e) NULL)
         if (is.null(mod)) next

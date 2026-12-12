@@ -161,6 +161,10 @@ add_diag("n_samples", n_samples)
 # (scripts/R/utils/emmax_core.R) — so condition_pcs=0 is a first-class "no
 # structure correction" mode, not a crash.
 climate_valid_ids <- fread(CLIMATE_VALID, header = FALSE, colClasses = "character")$V2
+# A row count is not a row order: the genotype rows follow the climate-valid list (006bf0).
+if (!identical(as.character(climate_dt$sample), climate_valid_ids))
+    stop("RDA: ", basename(CLIMATE), " does not list its samples in the order of ",
+         basename(CLIMATE_VALID), ", the genotype rows' order; re-run mode=structure")
 covariates <- load_pca_covariates(PCA, N_COND_PCS, SAMPLES_ORDER, climate_valid_ids)
 if (!is.null(covariates)) {
     add_diag("structure_proxy", "LD-pruned LEA PCA (not intergenic-restricted) — A10 deviation")

@@ -207,6 +207,11 @@ if (nrow(Y_cand) != n_samples) {
                 'subset_lfmm_climate / filter_climate_valid_samples and check for a ',
                 'stale intermediate file.'))
 }
+# A row count is not a row order: the genotype rows follow metadata_climate_valid.tsv (006bf0).
+if (!identical(env_site_pres_tab$sample,
+               fread(SAMPLES, colClasses = c('sample' = 'character'))$sample))
+    stop('FATAL: ', ENV_SITE_PRES, ' does not list its samples in the order of ', SAMPLES,
+         ', the genotype rows\' order; re-run mode=structure.')
 
 # The standardisation itself happens inside rda_offset_fit() (section 6), which returns the
 # centre/scale constants used for every projection below.

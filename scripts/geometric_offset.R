@@ -200,6 +200,11 @@ clim_pres <- rast(PRES_RASTER)
 samples <- fread(SAMPLES,
                  colClasses = c('site' = 'character', 'sample' = 'character',
                                 'latitude' = 'numeric',  'longitude' = 'numeric'))
+# A row count is not a row order: the genotype rows follow metadata_climate_valid.tsv, as
+# pregea_varpart.R asserts for its tables (006bf0).
+if (!identical(env_site_pres_raw$sample, samples$sample))
+    stop('FATAL: ', ENV_SITE_PRES, ' does not list its samples in the order of ', SAMPLES,
+         ', the genotype rows\' order; re-run mode=structure.')
 site_ids <- samples[, c('site', 'sample')] %>% unique()
 
 # gap object of the FIRST scenario — the importance plot below is derived from

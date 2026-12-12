@@ -108,6 +108,10 @@ m <- ncol(Y)
 message("INFO: m=", m, " markers (LD-pruned, ", length(col_sds) - m, " zero-variance dropped), n=", n_samples, " samples")
 
 climate_valid_ids <- fread(CLIMATE_VALID, header = FALSE, colClasses = "character")$V2
+# A row count is not a row order: the genotype rows follow the climate-valid list (006bf0).
+if (!identical(as.character(climate_dt$sample), climate_valid_ids))
+    stop("preGEA RDA setup: ", basename(CLIMATE), " does not list its samples in the order of ",
+         basename(CLIMATE_VALID), ", the genotype rows' order; re-run mode=structure")
 
 ################################################################################
 # 2. Predictor collinearity pre-screen (A16) — never below MIN_PREDICTORS
