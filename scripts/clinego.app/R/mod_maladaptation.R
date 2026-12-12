@@ -532,6 +532,8 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
                 note    = shiny::reactive(help_note("overall_importance",
                                                     extra = geometric_conditioning_note()))
             )
+            shinyjs::toggle("cumulative_importance_wrap",
+                            condition = identical(method, "gradient_forest"))
             mod_image_card_server("cumulative_importance",
                 path    = shiny::reactive(gf_importance_path(pd$name, suf, "cumulative", method = method)),
                 title   = shiny::reactive("Cumulative Importance"),
@@ -1146,7 +1148,10 @@ mod_maladaptation_ui <- function(id) {
             htmltools::div(
                 class = "lab-malad-col lab-malad-col-imp",
                 mod_image_card_ui(ns("overall_importance")),
-                mod_image_card_ui(ns("cumulative_importance"))
+                # Gradient Forest alone writes cumulative importance (the registry's
+                # supports_cumulative_importance); hidden for the other methods (41c1c6)
+                htmltools::div(id = ns("cumulative_importance_wrap"),
+                               mod_image_card_ui(ns("cumulative_importance")))
             ),
 
             # ── COLUMN 3: per-site offsets ────────────────────────────────────
