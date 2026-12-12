@@ -143,9 +143,10 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
                 if (identical(selected_set_details()$origin, "config"))
                     htmltools::p(class = "small text-warning-emphasis",
                         "This set is declared in config. While it stays declared and every ",
-                        "set is selected (snp_sets: all), Run Maladaptation refuses to start ",
-                        "until mode=gea / mode=gwas rebuilds it; remove the declaration to ",
-                        "drop it for good."),
+                        "set is selected (snp_sets: all), or Maladaptation.snp_sets names it, ",
+                        "Run Maladaptation refuses to start until mode=gea / mode=gwas ",
+                        "rebuilds it; remove the declaration (and the name from ",
+                        "Maladaptation.snp_sets) to drop it for good."),
                 footer = htmltools::tagList(
                     shiny::modalButton("Cancel"),
                     shiny::actionButton(ns("set_delete_confirm"), "Delete",
