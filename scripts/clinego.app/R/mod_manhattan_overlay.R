@@ -20,12 +20,7 @@ mod_manhattan_overlay_ui <- function(id, height = "400px", filter_ui = NULL) {
             htmltools::span(
                 class = "d-flex gap-2 align-items-center",
                 shiny::uiOutput(ns("show_regions_toggle")),
-                bslib::popover(
-                    trigger = bsicons::bs_icon("download", title = "Download plot"),
-                    title = "Download",
-                    lab_download_button(ns("dl_svg"), "SVG"),
-                    lab_download_button(ns("dl_png"), "PNG")
-                )
+                shiny::uiOutput(ns("downloads"), inline = TRUE)
             )
         ),
         # Optional filter controls injected between header and plot
@@ -431,6 +426,27 @@ mod_manhattan_overlay_server <- function(id, project_data,
         })
 
         # ── Download handlers (static files) ──────────────────────────────────
+        # The SVG the pipeline wrote beside the background PNG, or NULL when it
+        # wrote none
+        svg_file <- shiny::reactive({
+            p <- bg_path()
+            if (!file_ok(p)) return(NULL)
+            svg <- sub("_background\\.png$", ".svg", p)
+            if (!identical(svg, p) && file_ok(svg)) svg else NULL
+        })
+
+        # The SVG button only when there is an SVG: without one it served the
+        # background PNG's bytes under a .svg name (30234f; the image card's c5e6e2)
+        output$downloads <- shiny::renderUI({
+            bslib::popover(
+                trigger = bsicons::bs_icon("download", title = "Download plot"),
+                title = "Download",
+                if (!is.null(svg_file()))
+                    lab_download_button(ns("dl_svg"), "SVG"),
+                lab_download_button(ns("dl_png"), "PNG")
+            )
+        })
+
         output$dl_png <- shiny::downloadHandler(
             filename = function() {
                 paste0("manhattan_", project_data()$name, "_K",
@@ -448,10 +464,8 @@ mod_manhattan_overlay_server <- function(id, project_data,
                        project_data()$k_best, ".svg")
             },
             content = function(file) {
-                p <- bg_path()
-                svg_path <- sub("_background\\.png$", ".svg", p)
-                src <- if (file_ok(svg_path)) svg_path else p
-                if (file_ok(src)) file.copy(src, file) else writeLines("", file)
+                src <- svg_file()
+                if (!is.null(src)) file.copy(src, file) else writeLines("", file)
             }
         )
 
