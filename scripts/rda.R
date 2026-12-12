@@ -595,8 +595,10 @@ if (length(candidate_idx) > 0) {
         mahalanobis = numeric(), p_value = numeric(), q_value = numeric(),
         pval_threshold = numeric()
     )
-    for (i in seq_len(K_sel)) candidates_dt[[paste0("RDA", i)]] <- numeric()
-    for (p in predictor_names) candidates_dt[[paste0("cor_", p)]] <- numeric()
+    # set() adds by reference: [[<- took a copy, and every := below then warned "A shallow
+    # copy of this data.table was taken" (0080ec)
+    for (col in c(paste0("RDA", seq_len(K_sel)), paste0("cor_", predictor_names)))
+        set(candidates_dt, j = col, value = numeric())
     candidates_dt[, assigned_predictor := character()]
     candidates_dt[, assigned_cor := numeric()]
     candidates_dt[, rank := integer()]
