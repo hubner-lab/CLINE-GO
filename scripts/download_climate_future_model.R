@@ -30,13 +30,19 @@ if (CLIMATE_EXTENT == "auto") {
   min_long <- min(samples$longitude) - GAP
   max_long <- max(samples$longitude) + GAP
   crop_region <- c(min_long, max_long, min_lat, max_lat)
+} else if (CLIMATE_EXTENT == "world") {
+  # The whole raster, as download_climate_present.R does: as.numeric('world') gave an NA
+  # crop and mode=maladaptation failed here, long after parse time accepted it (264455)
+  crop_region <- 'world'
 } else {
   crop_region <- CLIMATE_EXTENT %>% str_split(',') %>% unlist %>% as.numeric
 }
+is_world <- identical(crop_region, 'world')
 
 message(paste0('INFO: Downloading future climate for model: ', MODEL))
 message(paste0('INFO: SSP=', SSP, ', YEAR=', YEAR, ', Resolution=', RESOLUTION))
-message(paste0('INFO: Crop region: minLon=', crop_region[1], ', maxLon=', crop_region[2],
+message(if (is_world) 'INFO: Crop region: world (no crop)' else
+        paste0('INFO: Crop region: minLon=', crop_region[1], ', maxLon=', crop_region[2],
                ', minLat=', crop_region[3], ', maxLat=', crop_region[4]))
 
 # Download CMIP6 bioclimatic data for this model
@@ -53,7 +59,7 @@ clim_model <- cmip6_world(
 )
 
 # Crop and rename layers
-clim_model <- terra::crop(clim_model, ext(crop_region))
+if (!is_world) clim_model <- terra::crop(clim_model, ext(crop_region))
 names(clim_model) <- names(clim_model) %>%
   str_split('_') %>%
   lapply(function(x) x %>% rev %>% .[1]) %>%
