@@ -234,6 +234,33 @@ class TestCustomColumns(unittest.TestCase):     # 5dad05
         self.assertEqual(self.custom("bio_1,bio_2,bio_3")["ALL_BIO"], ["bio_1", "bio_2", "bio_3"])
 
 
+class TestCustomPredictors(unittest.TestCase):  # 59bd81
+    """Climate.predictors must be among Climate.custom.columns: stage_custom_climate.R keeps
+    only those columns, so a predictor outside them stopped a later rule."""
+
+    def custom(self, predictors, columns=None, **overrides):
+        custom = {"present_table": "env.tsv", "future_table": "fut.tsv"}
+        if columns is not None:
+            custom["columns"] = columns
+        return load(Climate__source="custom", Climate__predictors=predictors,
+                    Climate__custom=custom, **overrides)
+
+    def test_a_predictor_outside_the_columns_is_refused_by_name(self):
+        with self.assertRaisesRegex(ValueError, r"Climate.predictors \['bio_3'\] are not in "
+                                                r"Climate.custom.columns \(bio_1,bio_2\)"):
+            self.custom("bio_1,bio_3", "bio_1,bio_2")
+
+    def test_a_subset_passes(self):
+        self.assertEqual(self.custom("bio_2, bio_1", "bio_1,bio_2,bio_3")["ALL_BIO"],
+                         ["bio_1", "bio_2", "bio_3"])
+
+    def test_columns_default_to_the_predictors(self):
+        self.assertEqual(self.custom("bio_1,bio_3")["ALL_BIO"], ["bio_1", "bio_3"])
+
+    def test_not_checked_without_climate(self):
+        self.custom("bio_1,bio_3", "bio_1,bio_2", Regime__mode="gwas_only")
+
+
 class TestMetadata(unittest.TestCase):          # de3737
     def config(self, name, content, binary=False):
         folder = f"cc_meta_{name}/"
@@ -570,10 +597,11 @@ class TestInvariantTableWiring(unittest.TestCase):  # 932a8d, e83e54
 
     def test_the_variance_check_names_the_predictor_universe(self):
         for overrides, want in (({}, ",".join(f"bio_{i}" for i in range(1, 20))),
-                                ({"Climate__source": "custom",
+                                ({"Climate__source": "custom", "Climate__predictors": "bio_2,bio_7",
                                   "Climate__custom": {"present_table": "env.tsv",
                                                       "future_table": "fut.tsv",
-                                                      "columns": "bio_2,bio_7"}}, "bio_2,bio_7")):
+                                                      "columns": "bio_2,bio_7,bio_9"}},
+                                 "bio_2,bio_7,bio_9")):
             with self.subTest(overrides=overrides):
                 rule = self.rules(load(**overrides))[("check_climate_variance", "climate.smk")]
                 self.assertEqual(rule["params"]["columns"], want)

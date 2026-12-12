@@ -336,6 +336,14 @@ if CLIMATE_ENABLED and CLIMATE_SOURCE == 'custom':
     if _bad_bio:
         raise ValueError(f"Climate.custom.columns must be named bio_<N> (bio_1, bio_2, ...): "
                          f"rename {_bad_bio} in the custom climate tables and in the config")
+    # stage_custom_climate.R keeps only these columns, so a predictor outside them passed
+    # here and stopped a later rule (59bd81).
+    _absent_bio = [p.strip() for p in str(PREDICTORS_SELECTED).split(',')
+                   if p.strip() and p.strip() not in ALL_BIO]
+    if _absent_bio:
+        raise ValueError(f"Climate.predictors {_absent_bio} are not in Climate.custom.columns "
+                         f"({ALL_BIO_STR}), the only columns staged from the custom climate "
+                         f"tables: add them there, or drop them from Climate.predictors")
 
 # WorldClim's download (download_climate_present.R, download_climate_future_model.R)
 # knows four resolutions; any other value fell through R's switch() to a bogus
