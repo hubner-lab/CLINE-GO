@@ -1130,8 +1130,6 @@ def _validate_rda_semantics(configs, params):
                 "calibration — the candidates table and diagnostics record it as "
                 "candidate_rule so the deviation stays visible downstream.",
                 file=sys.stderr)
-        if not CLIMATE_ENABLED:
-            raise ValueError(f"GEA method '{m}': RDA requires Climate.enabled: true")
         preds_raw = p["predictor_set"] if p["predictor_set"] != "auto" else PREDICTORS_SELECTED
         preds = [x.strip() for x in str(preds_raw).split(',') if x.strip()]
         if len(preds) < 2:
@@ -1151,7 +1149,14 @@ def _validate_rda_semantics(configs, params):
                 "NOT to pre-prune (docs/rda_research.md A6) — results deviate from the "
                 "canonical method.", file=sys.stderr)
 
-if GEA_CONFIGS:
+# GEA runs in the climate regime only, and only with its configs. GEA_RUNS gates every check
+# of GEA's settings and every rule that would read GEA outputs (gea_x_gwas.smk, summary.smk):
+# config_default.yaml ships GEA.configs, so a gwas_only project made by the app has them.
+# Gating on GEA_CONFIGS alone made mode=gea_x_gwas ask for GEA tables no mode builds, and
+# refused a gwas_only config whose GEA.configs list RDA, in every mode (166db4).
+GEA_RUNS = CLIMATE_ENABLED and bool(GEA_CONFIGS)
+
+if GEA_RUNS:
     _validate_rda_semantics(GEA_CONFIGS, GEA_PARAMS)
 
 def gapit_shared_npcs(gapit_configs, params, context):
@@ -1209,12 +1214,8 @@ PHENO_REGION_DISTANCE_MODE  = _gwas_rdp['region_distance_mode']
 PHENO_REGION_LD_RULE        = PHENO_CLUMPING_LD_RULE
 PHENO_REGION_LD_DECAY_GROUP = PHENO_CLUMPING_LD_DECAY_GROUP
 
-# The groups that run: GEA needs the climate regime, and each needs its configs. A
-# gwas_only project never reads GEA's distance, so nothing below speaks of it there.
-# GEA_RUNS gates every rule that would read GEA outputs (gea_x_gwas.smk, summary.smk):
-# config_default.yaml ships GEA.configs, so a gwas_only project made by the app has them,
-# and gating on GEA_CONFIGS alone made mode=gea_x_gwas ask for GEA tables no mode builds.
-GEA_RUNS = CLIMATE_ENABLED and bool(GEA_CONFIGS)
+# The groups that run (GEA_RUNS above). A gwas_only project never reads GEA's distance, so
+# nothing below speaks of it there.
 _assoc_runs = {'GEA': GEA_RUNS, 'GWAS': bool(GWAS_CONFIGS)}
 
 # A group with no snp_clumping_distance, own or inherited, takes the LD-decay distance.

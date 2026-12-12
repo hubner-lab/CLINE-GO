@@ -259,6 +259,30 @@ class TestGwasOnlyOverlap(unittest.TestCase):   # 0c4bcc
         self.assertEqual(summary["input"]["_0"], [ns["O"]["overlap_miami"]])
 
 
+class TestGwasOnlyRda(unittest.TestCase):      # 166db4
+    """The RDA checks concern a GEA that runs. A gwas_only config whose GEA.configs list RDA
+    (a standard config switched to gwas_only) was refused in every mode, processing included."""
+
+    def test_gwas_only_with_rda_parses_and_never_runs_gea(self):
+        ns = load(Regime__mode="gwas_only")         # the fixture's GEA.configs list RDA
+        self.assertIn("RDA", ns["GEA_CONFIGS"])
+        self.assertFalse(ns["GEA_RUNS"])
+        for mode in ("processing", "gwas", "gea_x_gwas"):
+            with self.subTest(mode=mode):
+                H.targets(ns, mode)
+        with self.assertRaisesRegex(ValueError, "association mode requires climate.enabled"):
+            H.targets(ns, "gea")
+
+    def test_climate_switched_off_by_hand_parses_too(self):
+        self.assertFalse(load(Climate__enabled=False)["GEA_RUNS"])
+
+    def test_a_running_rda_is_still_checked(self):
+        rda = {"method": "RDA", "adjust": "bonf", "threshold": "0.01",
+               "params": {"predictor_set": "bio_1"}}
+        with self.assertRaisesRegex(ValueError, "RDA needs >=2 climate predictors"):
+            load(GEA__configs=GEA_NO_RDA + [rda])
+
+
 class TestCustomFutureScenarios(unittest.TestCase):   # a3a9ed
     def targets(self, project, future, **overrides):
         custom = {"present_table": "env.tsv", "columns": "bio_1,bio_2,bio_3", **future}

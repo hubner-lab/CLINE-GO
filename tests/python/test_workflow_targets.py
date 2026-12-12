@@ -135,8 +135,8 @@ class TestRegimeGating(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        # GEA.configs (RDA included) stay, as in a project switched to gwas_only (166db4).
         config = H.make_config(Regime__mode="gwas_only")
-        config["GEA"]["configs"] = []      # RDA rejects Climate.enabled: false at parse
         cls.ns = H.load(config)
 
     def test_climate_is_forced_off(self):
