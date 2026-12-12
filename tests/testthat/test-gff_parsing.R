@@ -1,6 +1,6 @@
 # scripts/R/lib/gff_parsing.R
 #
-# Both readers shell out to `grep -v '#'`, so every fixture has to be a real file
+# Both readers shell out to `grep -v '^#'`, so every fixture has to be a real file
 # on disk — an in-memory data.table will not exercise them.
 
 # --- fixtures --------------------------------------------------------------
@@ -66,6 +66,19 @@ test_that("read_gff returns chr as character, start/end as integer", {
     expect_true(is.integer(g$end))
     expect_identical(g$chr, c("1", "2"))
     expect_identical(g$start, c(100L, 300L))
+})
+
+test_that("a '#' inside a feature line keeps the line; comment lines go (bf35d2)", {
+    # grep -v '#' dropped every feature holding a '#' anywhere (a Note, a URL).
+    path <- write_gff(c(gff_line("1", "gene", 100, 200, "ID=g1;Note=see https://x.org/#g1"),
+                        "# a comment between features",
+                        gff_line("1", "gene", 300, 400, "ID=g2"),
+                        gff_line("1", "exon", 120, 180, "ID=e1;Parent=g1;Note=exon #1")))
+    genes <- quiet(read_gff(path, "gene"))
+    expect_identical(genes$gene_id, c("g1", "g2"))
+    expect_identical(genes$Note[1], "see https://x.org/#g1")
+    exons <- quiet(read_gff_exons(path))
+    expect_identical(exons$gene_id, "g1")
 })
 
 test_that("read_gff keeps only the requested feature type", {

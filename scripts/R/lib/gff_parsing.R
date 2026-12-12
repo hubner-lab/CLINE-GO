@@ -46,7 +46,7 @@ read_gff <- function(gff_path, feature) {
     message(paste0("INFO: Loading GFF feature='", feature, "' from ", gff_path))
 
     raw <- data.table::fread(
-        cmd    = paste("grep -v '#'", shQuote(gff_path)),
+        cmd    = paste("grep -v '^#'", shQuote(gff_path)),   # comment lines only (bf35d2)
         header = FALSE
     )
     raw <- raw[V3 == feature]
@@ -136,7 +136,7 @@ read_gff <- function(gff_path, feature) {
 # @return data.table: chr, start, end, gene_id
 read_gff_exons <- function(gff_path) {
     raw <- data.table::fread(
-        cmd    = paste("grep -v '#'", shQuote(gff_path)),
+        cmd    = paste("grep -v '^#'", shQuote(gff_path)),   # comment lines only (bf35d2)
         header = FALSE
     )
 
