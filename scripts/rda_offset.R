@@ -257,13 +257,18 @@ RDA_off    <- rda_fit$model
 center_env <- rda_fit$center
 scale_env  <- rda_fit$scale
 
+# vegan drops predictors that are linear combinations of the ones before them (e.g. more
+# predictors than sites - 1), silently and by column order: predictors are chosen exactly and
+# nothing is dropped automatically (user, release A3 W7; f73802), so stop and name them.
 aliased_terms <- RDA_off$CCA$alias
 if (!is.null(aliased_terms) && length(aliased_terms) > 0) {
-    message(paste0("WARNING: RDA offset predictor(s) aliased: ", paste(aliased_terms, collapse = ", ")))
-    add_diag("aliased_terms", paste(aliased_terms, collapse = ","))
-} else {
-    add_diag("aliased_terms", "")
+    stop("RDA offset: predictor(s) ", paste(aliased_terms, collapse = ", "), " are linear combinations of ",
+         "the predictors before them", if (CONDITION_PCS > 0) paste0(" given the ", CONDITION_PCS, " Condition() PCs") else "",
+         " (", length(PREDICTORS), " predictors over ", nrow(unique(as.data.frame(env_site_pres_raw))),
+         " distinct climate rows), so vegan would drop them from the offset. Choose ",
+         "Maladaptation.predictors without them (a non-redundant subset).")
 }
+add_diag("aliased_terms", "")
 
 r2adj <- tryCatch(RsquareAdj(RDA_off)$adj.r.squared, error = function(e) NA_real_)
 add_diag("adj_r_squared", r2adj)

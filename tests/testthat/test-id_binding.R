@@ -166,6 +166,23 @@ test_that("rda_offset.R checks the climate rows against the keep list it is give
     expect_match(p$res$output, "does not list its samples in the order of")
 })
 
+test_that("rda_offset.R stops and names a predictor vegan aliases (f73802)", {
+    # Two distinct climate rows over the 12 samples: centred, bio_12 is a multiple of bio_1, so
+    # vegan would drop it from the fit. The run stops instead and names it.
+    d <- withr::local_tempdir()
+    w <- fx_offset_world(d)
+    pres <- data.table::fread(w$site_pres, colClasses = c(sample = "character"))
+    two <- c(rep(1L, 6), rep(7L, 6))
+    pres[, `:=`(bio_1 = bio_1[two], bio_12 = bio_12[two])]
+    write_tsv(pres, w$site_pres)
+    a <- rda_offset(d, w, "aliased")
+    expect_false(identical(a$res$status, 0L))
+    expect_match(paste(a$res$output, collapse = "\n"),
+                 "predictor(s) bio_12 are linear combinations", fixed = TRUE)
+    expect_match(paste(a$res$output, collapse = "\n"), "Maladaptation.predictors", fixed = TRUE)
+    expect_false(file.exists(a$site))
+})
+
 # ---- amova.R (52289b) ------------------------------------------------------------
 
 # A VCF named the way the LD-pruned VCFs are, 0_<sample>, with site-structured allele

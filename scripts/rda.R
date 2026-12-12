@@ -287,17 +287,22 @@ message(paste0("INFO: Formula: ", deparse(rda_formula)))
 RDA_env <- rda(rda_formula, data = Variables, scale = TRUE)
 
 ################################################################################
-# 8. Aliasing guard (empirically required — SIMDATA aliases bio_3 with
-#    Condition(PC1+PC2+PC3) on 3 sites)
+# 8. Aliasing guard. vegan fits only the predictors that are linearly independent of
+#    the ones before them (given the Condition() terms) and drops the rest silently, by
+#    column order (SIMDATA on 3 sites aliased bio_3 under Condition(PC1+PC2+PC3)).
+#    Predictors are chosen exactly and nothing is dropped automatically (user, release
+#    A3 W7; f73802): stop and name them.
 ################################################################################
 aliased_terms <- RDA_env$CCA$alias
 if (!is.null(aliased_terms) && length(aliased_terms) > 0) {
-    message(paste0("WARNING: RDA predictor(s) aliased (linearly dependent given ",
-                   "the Condition() terms): ", paste(aliased_terms, collapse = ", ")))
-    add_diag("aliased_terms", paste(aliased_terms, collapse = ","))
-} else {
-    add_diag("aliased_terms", "")
+    stop("RDA: predictor(s) ", paste(aliased_terms, collapse = ", "), " are linear combinations of ",
+         "the predictors before them", if (N_COND_PCS > 0) paste0(" given the ", N_COND_PCS, " Condition() PCs") else "",
+         " (", length(predictor_names), " predictors over ", nrow(unique(as.data.frame(Env))),
+         " distinct predictor rows), so vegan would drop them from the fit. Choose RDA predictors ",
+         "without them (the RDA entry's params.predictor_set in GEA.configs, or Climate.predictors), ",
+         "or lower condition_pcs.")
 }
+add_diag("aliased_terms", "")
 
 ################################################################################
 # 9. Constrained-axis count / hard floor (covRob needs >= 2 loading columns —
