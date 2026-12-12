@@ -247,23 +247,26 @@ qq_data <- plot_data_all %>%
     ) %>%
     ungroup()
 
-# 95% confidence interval band (under uniform null)
+# 95% confidence interval band (under uniform null), thinned above 2,000 ranks (manhattan_utils.R)
 n_snps_ci <- max(table(paste(qq_data$trait, qq_data$method)))
-ci_data <- data.frame(
-    expected = -log10(ppoints(n_snps_ci)),
-    ci_lower = -log10(qbeta(0.975, 1:n_snps_ci, n_snps_ci:1)),
-    ci_upper = -log10(qbeta(0.025, 1:n_snps_ci, n_snps_ci:1))
-)
+ci_data <- qq_null_band(n_snps_ci)
+
+# Non-significant points: one scattermore raster coloured by trait, as the combined Manhattan's
+# background is (the method shapes stay on the significant markers): geom_point drew SNPs x
+# traits x methods points (Rule 6, 153612). Non-finite coordinates (an NA p-value, p = 0) abort
+# scattermore and are left out.
+qq_background <- qq_data %>% filter(!is_significant, is.finite(expected), is.finite(observed))
+qq_background_layer <- if (nrow(qq_background) == 0) geom_blank() else
+    geom_scattermore(data = qq_background,
+                     aes(x = expected, y = observed, color = trait),
+                     alpha = 0.5, pointsize = 10, pixels = c(1400, 1400), interpolate = FALSE)
 
 p_qq <- ggplot() +
     geom_ribbon(data = ci_data,
                 aes(x = expected, ymin = ci_lower, ymax = ci_upper),
                 fill = "grey80", alpha = 0.4) +
     geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40") +
-    # Non-significant points
-    geom_point(data = qq_data %>% filter(!is_significant),
-               aes(x = expected, y = observed, color = trait, shape = method),
-               alpha = 0.5, size = 1.5) +
+    qq_background_layer +
     # Significant points (larger)
     geom_point(data = qq_data %>% filter(is_significant),
                aes(x = expected, y = observed, color = trait, shape = method),
@@ -285,7 +288,8 @@ p_qq <- ggplot() +
         legend.text = element_text(size = 8),
         legend.title = element_text(size = 9, face = "bold"),
         legend.key.size = unit(0.5, "cm"),
-        plot.margin   = margin(4, 8, 4, 4)
+        plot.margin   = margin(4, 8, 4, 4),
+        aspect.ratio  = 1   # a square panel beside the legend, so the scattermore points stay round
     ) +
     guides(
         color = guide_legend(order = 1),

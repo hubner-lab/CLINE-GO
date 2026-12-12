@@ -191,3 +191,28 @@ test_that("qq_lambda_label prints lambda, or 'by construction' after the method'
     expect_silent(parse(text = qq_lambda_label(0.97, "none")))
     expect_silent(parse(text = qq_lambda_label(1, "genomic_control")))
 })
+
+test_that("qq_null_band is the full per-rank band up to max_points, a log-spaced subset above (153612)", {
+    full <- function(n) data.frame(expected = -log10(ppoints(n)),
+                                   ci_lower = -log10(qbeta(0.975, 1:n, n:1)),
+                                   ci_upper = -log10(qbeta(0.025, 1:n, n:1)))
+    # up to max_points: every rank, the values the QQ plots computed before (n <= 10 included,
+    # where ppoints() switches its offset)
+    expect_identical(qq_null_band(7), full(7))
+    expect_identical(qq_null_band(2000), full(2000))
+    expect_identical(nrow(qq_null_band(0)), 0L)
+    # above it: at most max_points + 1 ranks, the first and the last kept, each row equal to the
+    # full band's row at that rank
+    n <- 50000
+    b <- qq_null_band(n)
+    expect_lte(nrow(b), 2001L)
+    expect_identical(b$expected[1], -log10(ppoints(n)[1]))
+    expect_identical(b$expected[nrow(b)], -log10(ppoints(n)[n]))
+    expect_true(all(diff(b$expected) < 0))                # ranks increasing, no duplicates
+    f <- full(n)
+    i <- match(b$expected, f$expected)
+    expect_false(anyNA(i))
+    expect_equal(b$ci_lower, f$ci_lower[i])
+    expect_equal(b$ci_upper, f$ci_upper[i])
+    expect_true(all(1:10 %in% i))                         # the top ranks, where the band moves fastest
+})

@@ -5,8 +5,8 @@
 # across engines (Code Structure Rule: avoid redundancy).
 #
 # Rule 6: the QQ grid uses geom_scattermore (plot_pop_diff.R's idiom), NOT
-# geom_point — N scales with SNP count even on the LD-pruned set. Do NOT
-# copy plot_manhattan.R's geom_point QQ (an existing Rule 6 violation there).
+# geom_point — N scales with SNP count even on the LD-pruned set (the
+# Manhattan scripts' QQ panels draw their background the same way since 153612).
 # Rule 8: no annotate() commentary — only data-derived geom_hline/geom_vline
 # reference lines. Rule 9: theme_clinego() + ADAPT_* constants throughout.
 

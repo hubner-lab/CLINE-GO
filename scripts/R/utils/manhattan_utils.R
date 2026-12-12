@@ -144,3 +144,16 @@ qq_lambda_label <- function(lambda_gc, correction) {
     if (is.na(lambda_gc)) return(NA_character_)
     sprintf('lambda[GC] == "%.3f"', lambda_gc)
 }
+
+# The QQ panel's 95% band under the uniform null for n p-values: the i-th smallest p-value is
+# Beta(i, n - i + 1), drawn at expected = -log10(ppoints(n))[i]. Every rank up to max_points;
+# above that max_points log-spaced ranks (all of the top ranks, where the band moves fastest,
+# plus the last), so a WGS panel no longer draws a ribbon with a vertex per SNP (153612).
+# @return data.frame(expected, ci_lower, ci_upper), one row per rank drawn
+qq_null_band <- function(n, max_points = 2000L) {
+    i <- if (n <= max_points) seq_len(n) else
+        sort(unique(c(round(10^seq(0, log10(n), length.out = max_points)), n)))
+    data.frame(expected = -log10(ppoints(n)[i]),
+               ci_lower = -log10(qbeta(0.975, i, n - i + 1)),
+               ci_upper = -log10(qbeta(0.025, i, n - i + 1)))
+}

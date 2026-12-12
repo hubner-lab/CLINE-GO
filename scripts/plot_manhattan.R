@@ -176,11 +176,17 @@ qq_df <- plot_df %>%
     )
 
 n_qq <- nrow(qq_df)
-ci_qq <- data.frame(
-    expected = -log10(ppoints(n_qq)),
-    ci_lower = -log10(qbeta(0.975, 1:n_qq, n_qq:1)),
-    ci_upper = -log10(qbeta(0.025, 1:n_qq, n_qq:1))
-)
+ci_qq <- qq_null_band(n_qq)   # thinned above 2,000 ranks (manhattan_utils.R)
+
+# The non-significant SNPs as one scattermore raster, as the Manhattan's background draws them:
+# geom_point grew with the SNP count (Rule 6, 153612). scattermore aborts on non-finite
+# coordinates (an NA p-value, or p = 0), so those are left to the significant layer or dropped,
+# as in add_scatter_layer().
+qq_background <- qq_df %>% filter(!is_significant, is.finite(expected), is.finite(observed))
+qq_background_layer <- if (nrow(qq_background) == 0) geom_blank() else
+    geom_scattermore(data = qq_background,
+                     aes(x = expected, y = observed, color = chr_f),
+                     alpha = 0.5, pointsize = 10, pixels = c(1500, 1500), interpolate = FALSE)
 
 # lambda_GC of this method and trait, from the table assoc_lambda.R writes (d97202); the WZA
 # rule passes none (window p-values have no lambda table).
@@ -195,9 +201,7 @@ p_qq <- ggplot() +
                 aes(x = expected, ymin = ci_lower, ymax = ci_upper),
                 fill = "grey80", alpha = 0.4) +
     geom_abline(slope = 1, intercept = 0, linetype = "dashed", color = "grey40") +
-    geom_point(data = qq_df %>% filter(!is_significant),
-               aes(x = expected, y = observed, color = chr_f),
-               alpha = 0.5, size = 1.5) +
+    qq_background_layer +
     scale_color_manual(values = chr_colors, guide = "none") +
     geom_point(data = qq_df %>% filter(is_significant),
                aes(x = expected, y = observed),
@@ -212,7 +216,8 @@ p_qq <- ggplot() +
     theme(
         plot.title    = element_text(size = 11, face = "bold", hjust = 0.5),
         plot.subtitle = element_text(size = 9, hjust = 0.5, color = "grey40"),
-        plot.margin   = margin(4, 8, 4, 4)
+        plot.margin   = margin(4, 8, 4, 4),
+        aspect.ratio  = 1   # a square panel, so the square scattermore raster draws round points
     )
 if (!is.na(qq_lambda))
     p_qq <- p_qq + annotate("text", x = -Inf, y = Inf, label = qq_lambda, parse = TRUE,
