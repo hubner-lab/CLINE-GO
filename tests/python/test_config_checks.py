@@ -145,6 +145,55 @@ class TestBooleans(unittest.TestCase):          # 173795
             load(GEA__configs=lfmm("none"))
 
 
+class TestNestedBooleans(unittest.TestCase):    # a18459
+    """Three nested switches were read raw: a quoted 'false' turned random_model and
+    TransferGuard on, and geometric_offset.scale reached R as str(x).upper() ('YES' -> NA)."""
+
+    KEYS = {"GF_RANDOM_MODEL": ("Maladaptation", "methods", "gradient_forest", "random_model"),
+            "PREGEA_TRANSFER_GUARD": ("PreGEA", "TransferGuard", "enabled"),
+            "GO_SCALE": ("Maladaptation", "methods", "geometric_offset", "scale")}
+    TRUE = {"GF_RANDOM_MODEL": True, "PREGEA_TRANSFER_GUARD": True, "GO_SCALE": "TRUE"}
+    FALSE = {"GF_RANDOM_MODEL": False, "PREGEA_TRANSFER_GUARD": False, "GO_SCALE": "FALSE"}
+
+    def value(self, glob, raw, absent=False):
+        cfg = H.make_config()
+        *path, key = self.KEYS[glob]
+        node = cfg
+        for part in path:
+            node = node[part]
+        if absent:
+            node.pop(key, None)
+        else:
+            node[key] = raw
+        return H.load(cfg)[glob]
+
+    def test_words_and_yaml_booleans(self):
+        for glob in self.KEYS:
+            for raw, want in (("false", self.FALSE), ("off", self.FALSE), (False, self.FALSE),
+                              ("yes", self.TRUE), ("True", self.TRUE), (True, self.TRUE)):
+                with self.subTest(key=glob, raw=raw):
+                    self.assertEqual(self.value(glob, raw), want[glob])
+
+    def test_null_keeps_the_effective_value(self):
+        # random_model and TransferGuard were off for null (None is falsy); scale reached R
+        # as 'NONE', NA, i.e. unscaled.
+        for glob in self.KEYS:
+            with self.subTest(key=glob):
+                self.assertEqual(self.value(glob, None), self.FALSE[glob])
+
+    def test_absent_keys_keep_their_defaults(self):
+        self.assertIs(self.value("GF_RANDOM_MODEL", None, absent=True), True)
+        self.assertIs(self.value("PREGEA_TRANSFER_GUARD", None, absent=True), False)
+        self.assertEqual(self.value("GO_SCALE", None, absent=True), "TRUE")
+
+    def test_other_words_are_refused_by_name(self):
+        for glob, path in self.KEYS.items():
+            with self.subTest(key=glob):
+                with self.assertRaisesRegex(ValueError,
+                                            rf"{'.'.join(path)} must be true or false"):
+                    self.value(glob, "maybe")
+
+
 class TestMap(unittest.TestCase):               # b5fcd3
     def test_resolution_outside_worldclim_is_refused(self):
         for value in (1.0, 7, "30s", True):

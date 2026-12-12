@@ -162,6 +162,12 @@ def _cfg_bool(group, key, default=False):
     val = _cfg(group, key, default)
     return False if val is None else _parse_bool(val, f"{group}.{key}")
 
+def _block_bool(block, key, default, name):
+    """_cfg_bool for a key nested deeper than one group: `block` is the dict that holds it,
+    `name` its dotted path. Read raw until a18459, a quoted 'false' turned a switch on."""
+    val = block.get(key, default)
+    return False if val is None else _parse_bool(val, name)
+
 # PROJECT ROOT: the folder that holds the project's inputs, config_<p>.yaml,
 # <p>_results/ and <p>_logs/. Optional `--config project_root=<absolute dir>`; absent,
 # it is /pipeline/, where the code and the projects sat together before v1.0, and
@@ -732,7 +738,8 @@ _gf = _mala_cfg.get('methods', {}).get('gradient_forest', {})
 NTREE = _gf.get('ntree', '500')
 COR_THRESHOLD = _gf.get('cor_threshold', '0.5')
 SPATIAL_CORRECTION = _gf.get('spatial_correction', 'with')
-GF_RANDOM_MODEL = _gf.get('random_model', True)
+GF_RANDOM_MODEL = _block_bool(_gf, 'random_model', True,
+                              'Maladaptation.methods.gradient_forest.random_model')
 # Imputation-sensitivity check: refit the SAME adaptive SNP set as site-level allele
 # frequencies computed from OBSERVED calls only (the non-imputed matrix), then compare it
 # with the imputed individual-level fit. Answers "did the imputation decide the answer?",
@@ -801,7 +808,10 @@ _go_k = _go.get('k', '')
 if _go_k is None: _go_k = ''               # an explicit null used to become the string 'None'
 if _go_k != '': _as_int(_go_k, 'Maladaptation.methods.geometric_offset.k')
 GO_K = str(_go_k) if _go_k != '' else ''   # '' → use K_BEST at rule time
-GO_SCALE = str(_go.get('scale', True)).upper()  # 'TRUE'/'FALSE' for R
+# 'TRUE'/'FALSE' for R's as.logical(): str(value).upper() sent 'YES' for a quoted 'yes'
+# and 'NONE' for null, which R read as NA, i.e. unscaled (a18459).
+GO_SCALE = 'TRUE' if _block_bool(_go, 'scale', True,
+                                 'Maladaptation.methods.geometric_offset.scale') else 'FALSE'
 
 # RDA OFFSET parameters (docs/rda_research.md Part B — second, candidate-only,
 # uncorrected-by-default RDA fit; NOT a reuse of the GEA-scan RDA object)
@@ -1443,7 +1453,7 @@ PREGEA_RDA_AXIS_ALPHA = float(_pg_adv.get('axis_alpha', 0.05))
 PREGEA_RDA_PERMS      = int(_pg_adv.get('permutations', 199))
 
 _pg_tg = _pregea.get('TransferGuard', {})
-PREGEA_TRANSFER_GUARD = _pg_tg.get('enabled', False)
+PREGEA_TRANSFER_GUARD = _block_bool(_pg_tg, 'enabled', False, 'PreGEA.TransferGuard.enabled')
 PREGEA_TG_LFMM_K     = _pg_tg.get('lfmm_k', 'auto')
 PREGEA_TG_EMMAX_NPCS = _pg_tg.get('emmax_n_pcs', 'auto')
 # NOTE: the "K_BEST required for mode=pregea" check lives in get_targets()'s
