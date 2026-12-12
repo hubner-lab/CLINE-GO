@@ -149,6 +149,17 @@ Climate:
 | `Climate.enabled` | Enable climate download and climate-dependent analyses. Set `false` to skip GEA, maladaptation, and gea_x_gwas modes. Structure runs without climate plots/piemaps (only imputation + pop stats). GWAS runs without piemaps. | `true` |
 | `Climate.predictors` | Comma-separated WorldClim bioclimatic variables for GEA/GWAS analyses (bio_1 through bio_19). All 19 are shown in the Structure tab piemaps; this list controls which are used as predictors in association, and which the climate correlograms and the present-climate density plot draw (`climate_correlation.tsv` and `trait_climate_correlation.tsv` keep every extracted layer, the figures' pairs among them). Ignored when `enabled: false`. | — |
 
+**`Climate.source`** (`worldclim` | `custom`, default `worldclim`): `worldclim` downloads the WorldClim rasters (present in `mode=structure`, future in `mode=maladaptation`); `custom` reads your own climate tables, named under `Climate.custom`. Paths are relative to `Input.dir`; every table holds the join column (`key`) plus one column per predictor, named `bio_<N>`.
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `Climate.custom.present_table` | Present climate table | required |
+| `Climate.custom.columns` | Comma-separated predictor columns read from the tables; also the variable set of the Structure piemaps and Mantel tests. `Climate.predictors` must name columns listed here | `Climate.predictors` |
+| `Climate.custom.key` | Column that joins the tables to the metadata: `site` or `sample` | `site` |
+| `Climate.custom.grid_resolution` | Cell size, in degrees, of the raster built from the present table (the future tables reuse its grid) | `0.1` |
+| `Climate.custom.future_table` | One future table; its scenario is named `year{Future.year}_ssp{Future.ssp}` | — |
+| `Climate.custom.future_tables` | Several future tables (a list, or one comma-separated string). Each is a scenario named after its file's basename (basenames must be unique); every offset model is fitted once and projected onto each. `Maladaptation.emit_plots` (density_plot_future) and the Gradient Forest sensitivity check read one future table only, so set them to false with `future_tables`, or give one `future_table` instead. `mode=maladaptation` needs `future_table` or `future_tables` | — |
+
 **`Climate.Varpart.*`** configures the `mode=climate` variance-partitioning block: `Y ~ X_clim + X_struct + X_geo`, where Y is the response matrix below, X_clim is `Climate.predictors` (GEA tab), X_struct is the structure covariate below, and X_geo is the dbMEM spatial eigenvectors (always site-level, no config — see the dbMEM note below). Reused by the spatial Gradient Forest in `mode=maladaptation`.
 
 | Parameter | Description | Default |

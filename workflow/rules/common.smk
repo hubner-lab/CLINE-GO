@@ -847,9 +847,6 @@ _sim = config.get('Simulation', {}) or {}
 SIM_ENABLED = bool(_sim.get('enabled', False))
 SIM_SOURCE  = str(_sim.get('source', ''))
 SIM_TRUTH   = f"{INDIR}{_sim['truth_table']}" if _sim.get('truth_table') else ''
-_sim_fit    = _sim.get('fitness', {}) or {}
-SIM_FITNESS_IDENTITY = f"{INDIR}{_sim_fit['identity_table']}" if _sim_fit.get('identity_table') else ''
-SIM_FITNESS_GARDENS  = f"{INDIR}{_sim_fit['gardens']}"        if _sim_fit.get('gardens')        else ''
 if not isinstance(_sim.get('enabled', False), bool):
     raise ValueError(f"Simulation.enabled must be true or false; got {_sim.get('enabled')!r}")
 
