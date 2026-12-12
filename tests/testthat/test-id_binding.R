@@ -103,14 +103,15 @@ test_that("gradient_forest_offset.R pairs present and future cells by ID", {
 
 # ---- rda_offset.R (2c9c67, 87eac5) -------------------------------------------
 
-rda_offset <- function(d, w, tag, meta = w$meta, site_fut = w$site_fut, all_fut = w$all_fut) {
+rda_offset <- function(d, w, tag, meta = w$meta, site_fut = w$site_fut, all_fut = w$all_fut,
+                       keep = "NULL") {
     o <- file.path(d, paste0(tag, c("_site.tsv", "_map.tsv", "_offset.tif", "_imp.png",
                                     "_diag.tsv")))
     plots <- file.path(d, paste0(tag, "_plots"))
     res <- run_wrapper("rda_offset.R",
                        c(w$lfmm, w$vcfsnp, w$removed, w$snps, w$site_pres, site_fut,
                          w$all_pres, all_fut, w$raster, meta, "bio_1,bio_12", "2", "0.05",
-                         "99", "0", "NULL", "NULL", "NULL", "42", "1",
+                         "99", "0", "NULL", "NULL", keep, "42", "1",
                          o[1], o[2], o[3], o[4], o[5], plots, "s1"))
     list(res = res, site = o[1], map = o[2])
 }
@@ -142,6 +143,27 @@ test_that("rda_offset.R keys site offsets on the sample and pairs raster cells b
     s <- rda_offset(d, w, "sitefut", site_fut = fut_perm)
     expect_false(identical(s$res$status, 0L))
     expect_match(s$res$output, "not in the same sample order")
+})
+
+test_that("rda_offset.R checks the climate rows against the keep list it is given (006bf0)", {
+    # The genotype rows follow the climate-valid keep list (the rule always passes it); a
+    # climate table in another order stops, while the metadata's own order stays free.
+    d <- withr::local_tempdir()
+    w <- fx_offset_world(d)
+    base <- rda_offset(d, w, "base")
+    expect_ok(base$res)
+    ids <- data.table::fread(w$meta, colClasses = "character")$sample
+    keep <- file.path(d, "climate_valid_samples.list")
+    writeLines(paste(0, ids), keep)
+    k <- rda_offset(d, w, "keep", keep = keep)
+    expect_ok(k$res)
+    expect_identical(readLines(k$site), readLines(base$site))
+
+    perm <- file.path(d, "climate_valid_perm.list")
+    writeLines(paste(0, ids[c(2, 1, 3:length(ids))]), perm)
+    p <- rda_offset(d, w, "keep_perm", keep = perm)
+    expect_false(identical(p$res$status, 0L))
+    expect_match(p$res$output, "does not list its samples in the order of")
 })
 
 # ---- amova.R (52289b) ------------------------------------------------------------
