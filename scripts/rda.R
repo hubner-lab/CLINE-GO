@@ -328,25 +328,30 @@ add_diag("vif_flagged_predictors", paste(vif_flagged, collapse = ","))
 #     neither feeds the scan (by-axis only chooses K), and the two, unparallelised,
 #     took most of the rule's 13 min on d150's 177k SNPs. The anova table then
 #     holds the full-model rows only.
+#     Each test is seeded and logged, and all three run on the job's cores (dfe570:
+#     by-axis and by-margin ran on one, silently, for hours). vegan draws the
+#     permutation matrix once per test and splits its rows across the cores, so the
+#     p-values do not depend on the core count.
 ################################################################################
-set.seed(SEED)
-anova_full <- tryCatch(
-    anova.cca(RDA_env, permutations = PERMUTATIONS, parallel = max(1, CPU)),
-    error = function(e) { message("WARNING: full-model anova.cca failed: ", e$message); NULL }
-)
+timed_anova <- function(label, ...) {
+    message("INFO: ", label, " anova.cca: ", PERMUTATIONS, " permutations on ",
+            max(1, CPU), " core(s)")
+    started <- proc.time()[["elapsed"]]
+    set.seed(SEED)
+    res <- tryCatch(
+        anova.cca(RDA_env, permutations = PERMUTATIONS, parallel = max(1, CPU), ...),
+        error = function(e) { message("WARNING: ", label, " anova.cca failed: ", e$message); NULL }
+    )
+    message("INFO: ", label, " anova.cca done in ",
+            round(proc.time()[["elapsed"]] - started), " s")
+    res
+}
+anova_full <- timed_anova("full-model")
 run_axis_margin <- AXES == "auto"
 anova_axis <- anova_margin <- NULL
 if (run_axis_margin) {
-    set.seed(SEED)
-    anova_axis <- tryCatch(
-        anova.cca(RDA_env, by = "axis", permutations = PERMUTATIONS),
-        error = function(e) { message("WARNING: by-axis anova.cca failed: ", e$message); NULL }
-    )
-    set.seed(SEED)
-    anova_margin <- tryCatch(
-        anova.cca(RDA_env, by = "margin", permutations = PERMUTATIONS),
-        error = function(e) { message("WARNING: by-margin anova.cca failed: ", e$message); NULL }
-    )
+    anova_axis   <- timed_anova("by-axis", by = "axis")
+    anova_margin <- timed_anova("by-margin", by = "margin")
 } else {
     message("INFO: axes fixed at ", AXES, ": by-axis and by-margin anova.cca not run")
     add_diag("anova_axis_margin", "not_run_axes_fixed")
