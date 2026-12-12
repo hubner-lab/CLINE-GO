@@ -283,7 +283,8 @@ if (nrow(outliers) > 0) {
         ggrepel::geom_text_repel(
             data = outliers,
             aes(label = sample),
-            size = 2.5, color = CLINEGO_REMOVED, max.overlaps = 20
+            size = 2.5, color = CLINEGO_REMOVED, max.overlaps = 20,
+            seed = 42   # ggrepel's layout is random: a fixed seed draws the same PNG every run (389f8a)
         )
 }
 save_plot(p_het, "het_vs_missingness.png", width = 8, height = 6)
@@ -616,7 +617,7 @@ if (!is.null(mds_coords)) {
             ggrepel::geom_text_repel(
                 data = discarded_pts, aes(label = label),
                 size = 2.5, color = CLINEGO_REMOVED, max.overlaps = Inf,
-                show.legend = FALSE
+                show.legend = FALSE, seed = 42   # same layout every run (389f8a)
             )
     }
 } else {
