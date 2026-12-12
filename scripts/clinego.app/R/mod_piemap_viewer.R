@@ -112,6 +112,12 @@ mod_piemap_viewer_server <- function(id, project_data,
                 } else {
                     "This climate variable has near-zero spatial variation across sampling sites."
                 }
+            } else if (!is.null(effective_metric()) &&
+                       !isTRUE(as.logical(config_get(project_data()$config, "Population",
+                                                     "calc_stats", default = FALSE)))) {
+                # Tajima's D and pi piemaps exist only with Population.calc_stats (92b181)
+                paste0("Population statistics are off: tick \u201cCalculate pop stats\u201d ",
+                       "in the Structure sidebar (Pop Stats), then run Structure.")
             } else {
                 "Run mode=structure to generate piemaps for all bioclimatic variables."
             }

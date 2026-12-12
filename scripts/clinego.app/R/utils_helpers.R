@@ -138,6 +138,23 @@ method_trait_names <- function(pvalues, method) {
     sort(setdiff(names(dt), c("SNPID", "chr", "pos", "n_snps", "mean_maf")))
 }
 
+#' What to suggest when the Phenotypic tab has no trait outputs.
+#'
+#' mode=traits refuses a metadata without trait columns (column 5 onward, after
+#' site / sample / latitude / longitude; common.smk), so "Run mode=traits." helps
+#' only when they exist (92b181). Read from Processing's metadata.tsv; before
+#' Processing has run, the run suggestion stands.
+#' @noRd
+traits_suggestion <- function(project) {
+    p <- hap_metadata_path(project)
+    hdr <- if (file_ok(p)) tryCatch(names(data.table::fread(p, nrows = 0L)),
+                                    error = function(e) NULL) else NULL
+    if (!is.null(hdr) && length(hdr) <= 4)
+        return(paste0("The metadata has no trait columns (column 5 onward, after site, ",
+                      "sample, latitude and longitude): add them to characterize traits."))
+    "Run mode=traits."
+}
+
 #' Safe DT rendering with "no data" message fallback
 #' @noRd
 safe_datatable <- function(dt, ..., options = list()) {

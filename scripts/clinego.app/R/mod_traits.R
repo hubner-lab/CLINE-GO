@@ -47,7 +47,7 @@ mod_traits_server <- function(id, project_data) {
 
         shiny::observe({
             pd <- project_data()
-            suggestion <- shiny::reactive("Run mode=traits.")
+            suggestion <- shiny::reactive(traits_suggestion(pd$name))
 
             fig_path <- shiny::reactive({
                 if (figure_is_pairs()) {
@@ -149,7 +149,7 @@ mod_traits_server <- function(id, project_data) {
         output$phenomap_content <- shiny::renderUI({
             tr <- selected_phenomap_trait()
             if (is.null(tr)) return(plot_placeholder("No traits found",
-                                                     "Run mode=traits."))
+                                                     traits_suggestion(project_data()$name)))
             pd   <- project_data()
             path <- pheno_piemap_path(pd$name, tr, points = isTRUE(input$phenomap_points))
             if (file_ok(path)) {

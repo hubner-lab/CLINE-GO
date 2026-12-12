@@ -539,3 +539,18 @@ test_that("per-method trait choices are the active method's own traits (finding 
     expect_identical(method_trait_names(pv, NULL), character(0))
     expect_identical(method_trait_names(list(), "EMMAX"), character(0))
 })
+
+test_that("the Phenotypic tab suggests what can help (finding 92b181)", {
+    root <- withr::local_tempdir()
+    withr::local_options(clinego.project_root = root)
+    tables <- file.path(root, "FXT_results", "Processing", "tables")
+    dir.create(tables, recursive = TRUE)
+    # Processing not run yet: the run suggestion stands
+    expect_identical(traits_suggestion("FXT"), "Run mode=traits.")
+    # Coordinates only: mode=traits would refuse, so say what is missing
+    writeLines("site\tsample\tlatitude\tlongitude", file.path(tables, "metadata.tsv"))
+    expect_match(traits_suggestion("FXT"), "no trait columns", fixed = TRUE)
+    # A trait column: run the mode
+    writeLines("site\tsample\tlatitude\tlongitude\theight", file.path(tables, "metadata.tsv"))
+    expect_identical(traits_suggestion("FXT"), "Run mode=traits.")
+})
