@@ -38,6 +38,19 @@ if (has_random) {
   }
 }
 
+# A model fitted on another predictor set (left in a copied tree after a
+# Maladaptation.predictors change) failed inside cumimp() with "Predictor bio_4 does not
+# belong to gradientForest object" (178ead). Name the model and both sets instead.
+check_model_predictors <- function(model, path) {
+  fitted <- grep('^MEM[0-9]+$', names(model$X), value = TRUE, invert = TRUE)  # dbMEM excluded
+  if (!setequal(fitted, PREDICTORS_SELECTED))
+    stop('FATAL: ', path, ' was fitted on ', paste(sort(fitted), collapse = ','),
+         ', not on Maladaptation.predictors (', paste(PREDICTORS_SELECTED, collapse = ','),
+         '): refit it (rule gradient_forest_adaptive or gradient_forest_random)')
+}
+check_model_predictors(gf, GF_ADAPTIVE_PATH)
+if (has_random) check_model_predictors(gf_random, GF_RANDOM_PATH)
+
 gList <- lapply(PREDICTORS_SELECTED, function(bio) {
   gf_cumimp <- cumimp(gf, predictor = bio, type = "Overall")
   df <- data.frame(x = gf_cumimp$x,

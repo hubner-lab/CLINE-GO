@@ -59,6 +59,13 @@ if (has_random) {
   }
 }
 if (has_random) {
+  # A random model left from another predictor set (a copied tree after a
+  # Maladaptation.predictors change) was plotted beside the adaptive one (178ead).
+  climate_of <- function(model) grep('^MEM[0-9]+$', names(model$X), value = TRUE, invert = TRUE)
+  if (!setequal(climate_of(gf_random), climate_of(gf)))
+    stop('FATAL: ', GF_RANDOM_PATH, ' was fitted on ', paste(sort(climate_of(gf_random)), collapse = ','),
+         ', ', GF_ADAPTIVE_PATH, ' on ', paste(sort(climate_of(gf)), collapse = ','),
+         ': refit the random model (rule gradient_forest_random)')
   imp_random <- importance(gf_random, type = 'Weighted') %>%
     enframe() %>%
     dplyr::mutate(name = as.factor(name))
