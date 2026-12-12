@@ -226,6 +226,7 @@ class ShowTest(LauncherCase):
             "docker", "run", "--rm", "--init", "--platform", "linux/amd64",
             "--name", "clinego-app-3838", "--user", self.user, "-p", "3838:3838",
             "-v", self.project + ":/data", "-w", "/data", "-e", "CLINEGO_PROJECT_ROOT=/data",
+            "-e", "CLINEGO_IMAGE_ID=" + IMAGE_ID,
             "cline-go:" + VERSION, "clinego", "app"])
 
     def test_app_with_every_option(self):
@@ -235,6 +236,7 @@ class ShowTest(LauncherCase):
             "docker", "run", "--rm", "--init", "--platform", "linux/amd64",
             "--name", "clinego-app-3871", "--user", self.user, "-p", "3871:3838",
             "-v", self.project + ":/data", "-w", "/data", "-e", "CLINEGO_PROJECT_ROOT=/data",
+            "-e", "CLINEGO_IMAGE_ID=" + IMAGE_ID,
             "--memory", "64g", "--cpus", "16", "my/img:2", "clinego", "app"])
 
     def test_build_defaults(self):

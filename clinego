@@ -378,7 +378,7 @@ cmd_app() {
     resolve_image
     local cmd=(docker run --rm --init --platform "$PLATFORM" --name "clinego-app-$port"
         --user "$(user_flag)" -p "$port:$APP_PORT_IN_IMAGE" -v "$PWD":/data -w /data
-        -e CLINEGO_PROJECT_ROOT=/data)
+        -e CLINEGO_PROJECT_ROOT=/data -e "CLINEGO_IMAGE_ID=$IMAGE_ID")
     [ -n "$OPT_MEMORY" ] && cmd+=(--memory "$OPT_MEMORY")
     [ -n "$OPT_CORES" ] && cmd+=(--cpus "$OPT_CORES")
     cmd+=("$IMAGE" clinego app)
