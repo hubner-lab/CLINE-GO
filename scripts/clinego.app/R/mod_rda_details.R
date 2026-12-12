@@ -263,12 +263,18 @@ mod_rda_details_server <- function(id, project_data, methods) {
         # ── Candidates table (server-side paged — can be large at WGS density) ─
         output$candidates_table <- DT::renderDT({
             shiny::req(has_rda())
-            safe_datatable(
-                candidates_dt(),
-                filter = "top",
-                options = list(pageLength = 25, scrollX = TRUE,
-                               order = list(list(which(names(candidates_dt()) == "rank") - 1, "asc")))
-            )
+            dt   <- candidates_dt()
+            opts <- list(pageLength = 25, scrollX = TRUE)
+            # Ranked best first, and only a table with rows takes that order: an
+            # empty one is shown as safe_datatable()'s one-column "No data
+            # available" frame, where an order on `rank` threw "reading
+            # 'aDataSort'" in DataTables. Without row names, `rank`'s 0-based
+            # column is its R index - 1 (with them, that index named the column
+            # before it).
+            rank_col <- which(names(dt) == "rank")
+            if (!is.null(dt) && nrow(dt) > 0 && length(rank_col) == 1)
+                opts$order <- list(list(rank_col - 1L, "asc"))
+            safe_datatable(dt, filter = "top", rownames = FALSE, options = opts)
         }, server = TRUE)
 
         # ── Candidates card header — states the rule that produced the table ──
