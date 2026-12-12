@@ -43,7 +43,7 @@ PERMUTATIONS   <- as.numeric(args[14])
 CONDITION_PCS  <- as.integer(args[15])   # 0 = canonical (B7); >0 = documented deviation
 PCA            <- args[16]  # LEA .projections (LD-pruned) — only read if CONDITION_PCS > 0
 SAMPLES_ORDER  <- args[17]  # full-cohort sample order — only read if CONDITION_PCS > 0
-CLIMATE_VALID  <- args[18]  # plink --keep list (FID IID) — only read if CONDITION_PCS > 0
+CLIMATE_VALID  <- args[18]  # plink --keep list (FID IID): the sample-order check, and Condition() PCs; "NULL" allowed when CONDITION_PCS is 0
 SEED           <- as.numeric(args[19])
 CPU            <- as.numeric(args[20])
 OUT_SITE_TSV   <- args[21] %>% str_split(',') %>% unlist   # ONE PER SCENARIO
@@ -207,10 +207,13 @@ if (nrow(Y_cand) != n_samples) {
                 'subset_lfmm_climate / filter_climate_valid_samples and check for a ',
                 'stale intermediate file.'))
 }
-# A row count is not a row order: the genotype rows follow metadata_climate_valid.tsv (006bf0).
-if (!identical(env_site_pres_tab$sample,
-               fread(SAMPLES, colClasses = c('sample' = 'character'))$sample))
-    stop('FATAL: ', ENV_SITE_PRES, ' does not list its samples in the order of ', SAMPLES,
+# A row count is not a row order: the genotype rows follow the climate-valid keep list, which
+# the rule always passes (006bf0). The metadata is read by sample id below, so its own row
+# order is free (87eac5; test-id_binding.R permutes it).
+if (CLIMATE_VALID != 'NULL' &&
+    !identical(env_site_pres_tab$sample,
+               fread(CLIMATE_VALID, header = FALSE, colClasses = 'character')$V2))
+    stop('FATAL: ', ENV_SITE_PRES, ' does not list its samples in the order of ', CLIMATE_VALID,
          ', the genotype rows\' order; re-run mode=structure.')
 
 # The standardisation itself happens inside rda_offset_fit() (section 6), which returns the
