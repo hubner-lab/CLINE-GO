@@ -7,7 +7,7 @@ Pinned:
     Population.calc_stats) and, with forward_reverse, the reverse map's pies and points get a twin
     `q99_{map}.png` beside the map, its PNG and SVG made by plot_offset_map_q99 alone; the min-max
     maps stay with their own rules and nothing else moves. The prefix is what keeps the two apart
-    for any matcher, this file's constraint-blind one included: a `{map}_q99` suffix matched the
+    for any matcher, a constraint-blind one included: a `{map}_q99` suffix matched the
     min-max rules' `genetic_offset_*_{view}` patterns, and globs such as genetic_offset_piemap_*;
   * the forward arrows map gets no twin; with emit_plots false there are none;
   * each twin reads the raster its map is drawn from: the reverse raster for a reverse twin, plus

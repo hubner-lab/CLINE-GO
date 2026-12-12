@@ -298,13 +298,36 @@ def _split_output_block(text):
             + [ast.unparse(k.value) for k in call.keywords])
 
 
-def rule_outputs(namespace):
-    """Every rule output in workflow/rules/*.smk, evaluated.
+def _section_body(lines, i, section, rule_indent):
+    """The text of the section starting at line i, and the index after it."""
+    indent = len(section.group(1))
+    body = [lines[i][section.end():]]
+    j = i + 1
+    while j < len(lines):
+        line = lines[j]
+        if not line.strip():
+            body.append("")
+            j += 1
+            continue
+        here = _indent(line)
+        if here <= indent and (_SECTION.match(line) or _RULE.match(line)):
+            break
+        if here <= indent and line.lstrip().startswith('"""'):
+            break
+        if here <= rule_indent:
+            break
+        body.append(line)
+        j += 1
+    return "\n".join(body).strip().rstrip(","), j
 
-    -> list of (smk_basename, rule_name, expression, value, error)
+
+def _rule_sections(namespace, wanted):
+    """(smk_basename, rule, section, block, envs) for every wanted section.
+
+    A ``wildcard_constraints:`` block indented no deeper than the rule above it
+    (or above any rule) is the module-level, workflow-wide one; it comes back
+    with rule None.
     """
-    _install_stubs(namespace)
-    results = []
     for path in sorted(glob.glob(os.path.join(REPO_ROOT, "workflow", "rules", "*.smk"))):
         if os.path.basename(path) == "common.smk":
             continue
@@ -321,52 +344,174 @@ def rule_outputs(namespace):
                 i += 1
                 continue
             section = _SECTION.match(lines[i])
-            if section and section.group(2) == "output" and rule:
-                indent = len(section.group(1))
-                body = [lines[i][section.end():]]
-                j = i + 1
-                while j < len(lines):
-                    line = lines[j]
-                    if not line.strip():
-                        body.append("")
-                        j += 1
-                        continue
-                    here = _indent(line)
-                    if here <= indent and (_SECTION.match(line) or _RULE.match(line)):
-                        break
-                    if here <= indent and line.lstrip().startswith('"""'):
-                        break
-                    if here <= rule_indent:
-                        break
-                    body.append(line)
-                    j += 1
-                block = "\n".join(body).strip().rstrip(",")
-                for expression in _split_output_block(block):
-                    for env in envs:
-                        try:
-                            results.append((os.path.basename(path), rule, expression,
-                                            eval(expression, namespace, dict(env)), None))
-                        except Exception as exc:
-                            results.append((os.path.basename(path), rule, expression,
-                                            None, f"{type(exc).__name__}: {exc}"))
-                i = j
-                continue
+            if section and section.group(2) in wanted:
+                is_global = (section.group(2) == "wildcard_constraints"
+                             and (rule is None or len(section.group(1)) <= rule_indent))
+                if rule or is_global:
+                    block, j = _section_body(
+                        lines, i, section,
+                        len(section.group(1)) if is_global else rule_indent)
+                    yield (os.path.basename(path), None if is_global else rule,
+                           section.group(2), block, [{}] if is_global else envs)
+                    i = j
+                    continue
             i += 1
+
+
+def rule_outputs(namespace):
+    """Every rule output in workflow/rules/*.smk, evaluated.
+
+    -> list of (smk_basename, rule_name, expression, value, error)
+    """
+    _install_stubs(namespace)
+    results = []
+    for smk, rule, _section, block, envs in _rule_sections(namespace, ("output",)):
+        for expression in _split_output_block(block):
+            for env in envs:
+                try:
+                    results.append((smk, rule, expression,
+                                    eval(expression, namespace, dict(env)), None))
+                except Exception as exc:
+                    results.append((smk, rule, expression,
+                                    None, f"{type(exc).__name__}: {exc}"))
     return results
 
 
+def _file_assigns(lines, namespace):
+    """Every assignment outside a rule body, multi-line ones included, evaluated
+    in file order (e.g. _assoc_downstream.smk's _ALL_ASSOC_METHODS_REGEX)."""
+    env, rule_indent, i = {}, None, 0
+    while i < len(lines):
+        line = lines[i]
+        if not line.strip() or line.lstrip().startswith("#"):
+            i += 1
+            continue
+        if rule_indent is not None and _indent(line) > rule_indent:
+            i += 1
+            continue
+        rule_indent = _indent(line) if _RULE.match(line) else None
+        match = _ASSIGN.match(line)
+        if rule_indent is None and match:
+            statement, j = match.group(2) + " = " + match.group(3), i + 1
+            while True:
+                try:
+                    ast.parse(statement)
+                    break
+                except SyntaxError:
+                    if j >= len(lines) or j - i > 40:
+                        statement = None
+                        break
+                    statement += "\n" + lines[j].strip()
+                    j += 1
+            if statement is not None:
+                try:
+                    env[match.group(2)] = eval(statement.split("=", 1)[1].strip(),
+                                               namespace, dict(env))
+                except Exception:
+                    pass
+                i = j
+                continue
+        i += 1
+    return env
+
+
+def wildcard_constraints(namespace):
+    """Every ``wildcard_constraints:`` block, evaluated.
+
+    -> (per_rule, workflow): per_rule {(smk_basename, rule): {name: regex}} from
+       the rules' own blocks; workflow {name: regex} from the module-level ones,
+       which Snakemake applies to every rule of the workflow wherever they sit
+       (maladaptation.smk:11-15 constrains `method` in every file). A rule's own
+       constraint that cannot be evaluated here maps to None: Snakemake would
+       use it, never the workflow's, so the matcher falls back to `.+`.
+    """
+    _install_stubs(namespace)
+    per_rule, workflow, file_env = {}, {}, {}
+    for smk, rule, _section, block, envs in _rule_sections(
+            namespace, ("wildcard_constraints",)):
+        if smk not in file_env:
+            with _real_open(os.path.join(REPO_ROOT, "workflow", "rules", smk)) as handle:
+                file_env[smk] = _file_assigns(handle.read().splitlines(), namespace)
+        try:
+            call = ast.parse("_f(" + block + "\n)", mode="eval").body
+        except SyntaxError:
+            continue
+        found = {}
+        for keyword in call.keywords:
+            found[keyword.arg] = None
+            for env in envs:
+                try:
+                    found[keyword.arg] = str(eval(ast.unparse(keyword.value), namespace,
+                                                  dict(file_env[smk], **env)))
+                    break
+                except Exception:
+                    continue
+        if rule is None:
+            workflow.update({k: v for k, v in found.items() if v is not None})
+        else:
+            per_rule.setdefault((smk, rule), {}).update(found)
+    return per_rule, workflow
+
+
+# Snakemake's own wildcard pattern (snakemake/io.py): a name, then an optional
+# inline constraint whose braces may nest one level, as in '{w,a{3,5}}'.
+_WILDCARD = re.compile(
+    r"""
+    \{
+        (?=(
+            \s*(?P<name>\w+)
+            (\s*,\s*
+                (?P<constraint>
+                    ([^{}]+ | \{\d+(,\d+)?\})*
+                )
+            )?\s*
+        ))\1
+    \}
+    """,
+    re.VERBOSE,
+)
+
+
+def path_regex(pattern, rule_constraints=None, workflow_constraints=None):
+    """A rule output pattern as the regex Snakemake matches a target against.
+
+    Each wildcard takes its inline constraint, else the rule's, else the
+    workflow's, else Snakemake's default `.+` (which crosses '/'); a wildcard
+    used twice must match the same text both times.
+    """
+    rule_constraints = rule_constraints or {}
+    workflow_constraints = workflow_constraints or {}
+    out, seen, pos = [], set(), 0
+    for match in _WILDCARD.finditer(pattern):
+        out.append(re.escape(pattern[pos:match.start()]))
+        name = match.group("name")
+        if name in seen:
+            out.append(f"(?P={name})")
+        else:
+            seen.add(name)
+            if match.group("constraint"):
+                regex = match.group("constraint")
+            elif name in rule_constraints:
+                regex = rule_constraints[name] or ".+"
+            else:
+                regex = workflow_constraints.get(name) or ".+"
+            out.append(f"(?P<{name}>{regex})")
+        pos = match.end()
+    out.append(re.escape(pattern[pos:]))
+    return re.compile("^" + "".join(out) + "$")
+
+
 def producible_patterns(namespace):
-    """Compiled regexes for every producible path; `{wildcard}` matches one segment."""
+    """Compiled regexes for every producible path, under the rules' constraints."""
+    per_rule, workflow = wildcard_constraints(namespace)
     patterns = []
     for smk, rule, _expr, value, error in rule_outputs(namespace):
         if error is not None:
             continue
         for item in (value if isinstance(value, (list, tuple)) else [value]):
             if isinstance(item, str):
-                parts = re.split(r"(\{[^{}]*\})", item)
-                regex = "".join(r"[^/]+" if p.startswith("{") else re.escape(p)
-                                for p in parts)
-                patterns.append((re.compile("^" + regex + "$"), smk, rule))
+                patterns.append((path_regex(item, per_rule.get((smk, rule)), workflow),
+                                 smk, rule))
     return patterns
 
 
