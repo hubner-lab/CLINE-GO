@@ -19,6 +19,25 @@
 #'   "Error in rule name:"  — rule failed
 #'   "N of M steps"         — overall progress
 
+#' Snakemake's --cores for a run started from the app.
+#'
+#' The config's `cpu`, else the host's cores minus 2, and never more than the
+#' container's quota: `clinego app --cores N` runs the app under `--cpus N` and
+#' passes N as CLINEGO_CORES, while detectCores() (and common.smk's
+#' os.cpu_count()) count the host's CPUs, 192 on the lab (cf0bd8).
+#' @param config_cpu the working config's `cpu`, or NULL
+#' @param quota CLINEGO_CORES as a string ("" when unset)
+#' @param host the host's core count
+#' @noRd
+app_run_cores <- function(config_cpu = NULL, quota = Sys.getenv("CLINEGO_CORES", ""),
+                          host = parallel::detectCores()) {
+    cpu <- suppressWarnings(as.numeric(config_cpu))
+    if (length(cpu) != 1L || is.na(cpu) || cpu < 1) cpu <- max(1, host - 2)
+    q <- suppressWarnings(floor(as.numeric(quota)))
+    if (length(q) == 1L && !is.na(q) && q >= 1) cpu <- min(cpu, q)
+    as.integer(cpu)
+}
+
 #' Build the snakemake command argument vector
 #'
 #' @param mode pipeline mode string (e.g. "association")

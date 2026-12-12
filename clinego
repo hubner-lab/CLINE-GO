@@ -380,7 +380,9 @@ cmd_app() {
         --user "$(user_flag)" -p "$port:$APP_PORT_IN_IMAGE" -v "$PWD":/data -w /data
         -e CLINEGO_PROJECT_ROOT=/data -e "CLINEGO_IMAGE_ID=$IMAGE_ID")
     [ -n "$OPT_MEMORY" ] && cmd+=(--memory "$OPT_MEMORY")
-    [ -n "$OPT_CORES" ] && cmd+=(--cpus "$OPT_CORES")
+    # --cores reaches the app as well: its Run button sizes Snakemake's -c by it, where
+    # detectCores() would count the host's CPUs, not the --cpus quota.
+    [ -n "$OPT_CORES" ] && cmd+=(--cpus "$OPT_CORES" -e "CLINEGO_CORES=$OPT_CORES")
     cmd+=("$IMAGE" clinego app)
     show_or_exec "${cmd[@]}"
 }

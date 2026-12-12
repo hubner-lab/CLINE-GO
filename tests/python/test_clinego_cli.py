@@ -237,7 +237,8 @@ class ShowTest(LauncherCase):
             "--name", "clinego-app-3871", "--user", self.user, "-p", "3871:3838",
             "-v", self.project + ":/data", "-w", "/data", "-e", "CLINEGO_PROJECT_ROOT=/data",
             "-e", "CLINEGO_IMAGE_ID=" + IMAGE_ID,
-            "--memory", "64g", "--cpus", "16", "my/img:2", "clinego", "app"])
+            "--memory", "64g", "--cpus", "16", "-e", "CLINEGO_CORES=16",
+            "my/img:2", "clinego", "app"])
 
     def test_build_defaults(self):
         argv = self.show("build", "--show")

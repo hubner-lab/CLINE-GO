@@ -208,7 +208,7 @@ mod_pipeline_runner_server <- function(id, config_state, pipeline_running, runni
         # Write the working config and start Snakemake (the folder is unlocked).
         launch_run <- function() {
             project  <- config_state$project
-            cpu      <- config_get_by_path(config_state$working, "cpu") %||% max(1L, parallel::detectCores() - 2L)
+            cpu      <- app_run_cores(config_get_by_path(config_state$working, "cpu"))
             code_root    <- get_pipeline_path()
             project_root <- get_project_root()
 

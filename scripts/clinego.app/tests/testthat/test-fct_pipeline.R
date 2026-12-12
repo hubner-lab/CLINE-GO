@@ -356,3 +356,12 @@ test_that("pipeline_read_warnings returns character columns, not factors", {
     project <- write_log(c("WARNING: one"))
     expect_type(pipeline_read_warnings(project)$message, "character")
 })
+
+test_that("an app run never asks Snakemake for more cores than the container has (finding cf0bd8)", {
+    expect_identical(app_run_cores(NULL, "", host = 192), 190L)   # no quota: host - 2
+    expect_identical(app_run_cores(NULL, "16", host = 192), 16L)  # clinego app --cores 16
+    expect_identical(app_run_cores(8, "16", host = 192), 8L)      # the config's cpu below it
+    expect_identical(app_run_cores(170, "16", host = 192), 16L)   # ... and above it
+    expect_identical(app_run_cores("x", "", host = 4), 2L)        # unreadable cpu
+    expect_identical(app_run_cores(NULL, "", host = 2), 1L)       # never below one
+})
