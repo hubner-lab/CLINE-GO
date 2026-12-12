@@ -1,9 +1,9 @@
 library(qs)
 library(ggplot2)
-library(ggpubr)
 library(gradientForest)
 library(stringr)
 library(svglite)
+source("/pipeline/scripts/R/utils/theme_clinego.R")
 args = commandArgs(trailingOnly=TRUE)
 ###############
 GF_ADAPTIVE_PATH = args[1]
@@ -18,13 +18,6 @@ OUT_SVG <- sub("\\.png$", ".svg", OUT_PNG)
 OUT_QS  <- file.path(INTER_DIR, sub("\\.png$", ".qs", basename(OUT_PNG)))
 
 message('INFO: Plotting Cumulative Importance')
-
-plot_theme <- theme_classic(base_size = 12, base_family = 'Helvetica') +
-  theme(plot.title = element_text(size = 17, face = 'bold'),
-        axis.text = element_text(face = NULL, size = 12),
-        axis.title.y = element_text(face = NULL, size = 12),
-        axis.title.x = element_text(face = NULL, size = 16),
-        legend.title = element_blank())
 
 gf <- qread(GF_ADAPTIVE_PATH)
 has_random <- GF_RANDOM_PATH != 'NULL'
@@ -51,38 +44,41 @@ check_model_predictors <- function(model, path) {
 check_model_predictors(gf, GF_ADAPTIVE_PATH)
 if (has_random) check_model_predictors(gf_random, GF_RANDOM_PATH)
 
-gList <- lapply(PREDICTORS_SELECTED, function(bio) {
-  gf_cumimp <- cumimp(gf, predictor = bio, type = "Overall")
-  df <- data.frame(x = gf_cumimp$x,
-                   y = gf_cumimp$y,
-                   Model = 'Adaptive')
+curve_rows <- function(model, bio, label) {
+  ci <- cumimp(model, predictor = bio, type = "Overall")
+  data.frame(predictor = rep(bio, length(ci$x)), x = ci$x, y = ci$y, Model = rep(label, length(ci$x)))
+}
+curves <- do.call(rbind, lapply(PREDICTORS_SELECTED, function(bio) {
+  df <- curve_rows(gf, bio, 'Adaptive')
+  if (has_random) df <- rbind(df, curve_rows(gf_random, bio, 'Neutral'))
+  df
+}))
+curves$predictor <- factor(curves$predictor, levels = PREDICTORS_SELECTED)
 
-  if (has_random) {
-    gf_random_cumimp <- cumimp(gf_random, predictor = bio, type = "Overall")
-    df <- rbind(df,
-                data.frame(x = gf_random_cumimp$x,
-                           y = gf_random_cumimp$y,
-                           Model = 'Neutral'))
-  }
-
-  gPlot <- ggplot(df, aes(x = x, y = y, color = Model)) +
-    geom_line() +
-    labs(x = bio, y = 'Cumulative importance') +
-    scale_color_manual(values = c('Adaptive' = 'red', 'Neutral' = 'blue')) +
-    plot_theme
-
-  return(gPlot)
-})
-
-# Determine grid layout
-n <- length(gList)
+# One panel per predictor in the config's order, one shared y title and legend, the canvas
+# sized by the panel count: separate ggarrange()d plots on a fixed 7 x 7 in canvas overprinted
+# each other's y titles and crammed the x ticks at 10 predictors (f2d8c6). Colours from
+# theme_clinego: the adaptive curve in the significance red (its SNPs are the candidate set),
+# the neutral one in the no-flag green.
+n <- length(PREDICTORS_SELECTED)
 ncols <- min(n, 3)
 nrows <- ceiling(n / ncols)
 
-gCumImp <- ggarrange(plotlist = gList, nrow = nrows, ncol = ncols, common.legend = TRUE)
+gCumImp <- ggplot(curves, aes(x = x, y = y, color = Model)) +
+  geom_line() +
+  facet_wrap(~ predictor, ncol = ncols, scales = 'free', drop = FALSE) +
+  scale_x_continuous(breaks = scales::breaks_extended(n = 4),
+                     guide = guide_axis(check.overlap = TRUE)) +
+  scale_color_manual(values = c('Adaptive' = CLINEGO_SIGNIFICANCE, 'Neutral' = CLINEGO_NEUTRAL),
+                     name = NULL) +
+  labs(x = 'Predictor value', y = 'Cumulative importance') +
+  theme_clinego_grid()
 
-ggsave(OUT_PNG, gCumImp)
-ggsave(OUT_SVG, gCumImp, device = svglite::svglite, bg = "transparent", fix_text_size = FALSE)
+plot_w <- 1 + 2.6 * ncols
+plot_h <- 1.2 + 2.2 * nrows
+ggsave(OUT_PNG, gCumImp, width = plot_w, height = plot_h, dpi = 300)
+ggsave(OUT_SVG, gCumImp, width = plot_w, height = plot_h,
+       device = svglite::svglite, bg = "transparent", fix_text_size = FALSE)
 qsave(gCumImp, OUT_QS)
 
 message('INFO: Cumulative importance plot complete')
