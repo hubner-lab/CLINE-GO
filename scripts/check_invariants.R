@@ -200,12 +200,13 @@ for (mod in MODULES) {
     # the comparison is ambiguous by construction and would report a config
     # artefact as an arithmetic error. check_single_threshold_variant() above
     # catches the underlying staleness directly instead.
-    if (!is.null(summary_dt)) {
-        genes_combined <- read_tsv(mod_tbl(mod, "genes_combined.tsv"))
-        if (!is.null(genes_combined)) {
-            add(check_summary_counts(summary_dt, tolower(mod),
-                                     list(genes_found = nrow(genes_combined))))
-        }
+    # genes_found is write_summary.R's count of DISTINCT gene_id in
+    # genes_per_region.tsv. The gene tables hold one row per transcript, so a
+    # row count overstates it whenever a gene has several (finding 023d71:
+    # 367 rows for 360 genes on HordeumGBS).
+    if (!is.null(summary_dt) && !is.null(genes) && "gene_id" %in% names(genes)) {
+        add(check_summary_counts(summary_dt, tolower(mod),
+                                 list(genes_found = uniqueN(genes$gene_id))))
     }
 }
 

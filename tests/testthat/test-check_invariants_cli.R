@@ -5,6 +5,9 @@
 # and a genuinely broken tree (must still be flagged).
 #   - 771c3e: overlap_snps may name any SNP a method TESTED; selected_snps.tsv
 #     is the cross-method consensus, not the run's SNP universe.
+#   - 023d71: pipeline_summary.tsv's genes_found counts distinct gene_id in
+#     genes_per_region.tsv (write_summary.R); a gene table holds one row per
+#     transcript.
 
 source(file.path(getOption("clinego.repo_root", "/pipeline"),
                  "tests", "lib", "wrapper_harness.R"))
@@ -30,6 +33,23 @@ mutate_overlap_snps <- function(res, extra = NULL) {
     write_tsv(sig, sig_f)
 }
 
+add_second_transcript <- function(res, genes_found = NULL) {
+    gea <- file.path(res, "GEA", "tables")
+    for (nm in c("genes_per_region.tsv", "genes_combined.tsv")) {
+        f <- file.path(gea, nm)
+        g <- data.table::fread(f, colClasses = "character")
+        tr2 <- g[1L]
+        if ("gene_end" %in% names(tr2)) tr2[, gene_end := "110"]
+        write_tsv(rbind(g, tr2), f)
+    }
+    if (!is.null(genes_found)) {
+        sf <- file.path(res, "pipeline_summary.tsv")
+        s <- data.table::fread(sf, colClasses = "character")
+        s[step == "gea" & metric == "genes_found", value := genes_found]
+        write_tsv(s, sf)
+    }
+}
+
 test_that("overlap_snps may name a tested SNP outside the consensus (771c3e)", {
     d <- withr::local_tempdir()
     res <- fx_results_tree(d)
@@ -50,4 +70,23 @@ test_that("overlap_snps naming a SNP no method tested is still flagged (771c3e)"
                 info = out$output)
     expect_true(grepl("'1:999'", out$output, fixed = TRUE), info = out$output)
     expect_false(grepl("'1:300'", out$output, fixed = TRUE), info = out$output)
+})
+
+test_that("a gene with two transcripts counts once against genes_found (023d71)", {
+    d <- withr::local_tempdir()
+    res <- fx_results_tree(d)
+    add_second_transcript(res)
+    out <- run_checker(res)
+    expect_identical(out$status, 0L, info = out$output)
+    expect_false(grepl("summary_count_disagrees_with_table", out$output, fixed = TRUE),
+                 info = out$output)
+})
+
+test_that("a genes_found that disagrees with the distinct genes is still flagged (023d71)", {
+    d <- withr::local_tempdir()
+    res <- fx_results_tree(d)
+    add_second_transcript(res, genes_found = "3")
+    out <- run_checker(res)
+    expect_true(grepl("summary_count_disagrees_with_table", out$output, fixed = TRUE),
+                info = out$output)
 })
