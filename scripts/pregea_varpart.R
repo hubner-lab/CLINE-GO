@@ -597,6 +597,9 @@ replace_grob_labels <- function(g, mapping) {
     g
 }
 region_label <- function(row) sprintf("%s\n%.1f%%", row$component, row$variance_pct)
+# Every Venn text in the device's sans, as theme_clinego() draws: VennDiagram's own default is
+# serif (982dce)
+VENN_FONT <- "sans"
 
 venn_ok <- tryCatch({
     region_dt <- tree_dt[region_key != "unexplained"]
@@ -616,7 +619,7 @@ venn_ok <- tryCatch({
             category = c("Climate", "Structure", "Geography"),
             fill = unname(SET_COLOR[c("Climate", "Structure", "Geography")]), col = "white", alpha = 0.45,
             cat.col = CLINEGO_COL$fg, cat.cex = 1.15, cat.fontface = "bold",
-            label.col = CLINEGO_COL$fg, cex = 0.9,
+            label.col = CLINEGO_COL$fg, cex = 0.9, fontfamily = VENN_FONT, cat.fontfamily = VENN_FONT,
             direct.area = TRUE, area.vector = 1:7, ind = FALSE)
     } else if (n_sets == 2) {
         other <- if (has_struct_r) "Structure" else "Geography"
@@ -629,7 +632,8 @@ venn_ok <- tryCatch({
             category = c("Climate", other), euler.d = FALSE, scaled = FALSE,
             fill = unname(SET_COLOR[c("Climate", other)]), col = "white", alpha = 0.45,
             cat.col = CLINEGO_COL$fg, cat.cex = 1.15, cat.fontface = "bold",
-            label.col = CLINEGO_COL$fg, cex = 0.9, ind = FALSE)
+            label.col = CLINEGO_COL$fg, cex = 0.9, fontfamily = VENN_FONT, cat.fontfamily = VENN_FONT,
+            ind = FALSE)
         mapping <- c(`900` = region_label(by_key("climate_u")), `1900` = region_label(by_key(other_key)),
                     `100` = region_label(by_key(shared_key)))
         v0
@@ -638,19 +642,31 @@ venn_ok <- tryCatch({
         v0 <- draw.single.venn(area = 1, category = "Climate",
             fill = unname(SET_COLOR["Climate"]), col = "white", alpha = 0.45,
             cat.col = CLINEGO_COL$fg, cat.cex = 1.15, cat.fontface = "bold",
-            label.col = CLINEGO_COL$fg, cex = 0.9, ind = FALSE)
+            label.col = CLINEGO_COL$fg, cex = 0.9, fontfamily = VENN_FONT, cat.fontfamily = VENN_FONT,
+            ind = FALSE)
         mapping <- c(`1` = region_label(by_key("climate_u")))
         v0
     }
     v <- replace_grob_labels(v, mapping)
-    v <- add.title(gList = v, x = "Variance partition", pos = c(0.5, 1.05),
-                   cex = 1.3, fontface = "bold", col = CLINEGO_COL$fg)
-    v <- add.title(gList = v, x = model_label, pos = c(0.5, 1.00), cex = 0.9, col = CLINEGO_COL$muted)
-
+    # Title and subtitle each in a row of their own above the diagram. VennDiagram::add.title()
+    # rescales the whole diagram after every call, so the subtitle added second landed on the
+    # title (982dce).
+    draw_venn_page <- function() {
+        grid::grid.newpage()
+        grid::pushViewport(grid::viewport(layout = grid::grid.layout(3, 1,
+            heights = grid::unit(c(2.4, 1.6, 1), c("lines", "lines", "null")))))
+        grid::grid.text("Variance partition", vp = grid::viewport(layout.pos.row = 1),
+            gp = grid::gpar(cex = 1.3, fontface = "bold", fontfamily = VENN_FONT, col = CLINEGO_COL$fg))
+        grid::grid.text(model_label, vp = grid::viewport(layout.pos.row = 2),
+            gp = grid::gpar(cex = 0.9, fontfamily = VENN_FONT, col = CLINEGO_COL$muted))
+        grid::pushViewport(grid::viewport(layout.pos.row = 3))
+        grid::grid.draw(v)
+        grid::popViewport(2)
+    }
     grDevices::png(file.path(PLOT_DIR, "varpart_venn.png"), width = 7, height = 7.5, units = "in", res = 300, bg = "white")
-    grid::grid.newpage(); grid::grid.draw(v); grDevices::dev.off()
+    draw_venn_page(); grDevices::dev.off()
     svglite::svglite(file.path(PLOT_DIR, "varpart_venn.svg"), width = 7, height = 7.5, bg = "white")
-    grid::grid.newpage(); grid::grid.draw(v); grDevices::dev.off()
+    draw_venn_page(); grDevices::dev.off()
     TRUE
 }, error = function(e) {
     message("WARNING: variance-partition Venn failed: ", e$message)
