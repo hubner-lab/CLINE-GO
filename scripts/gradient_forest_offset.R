@@ -154,9 +154,10 @@ for (i in seq_len(n_scen)) {
   # rather than copied from a hoisted template: terra SpatRasters wrap external
   # pointers, so `x <- template; x[i] <- v` risks mutating the template too.
   rast_offset <- clim_present[[PREDICTORS_SELECTED[1]]]
-  # A present cell with no future cell gets no offset, not its predictor value
-  unpaired <- present_climate_all$ID[setdiff(seq_len(nrow(present_climate_all)), cells$pres)]
-  if (length(unpaired) > 0) rast_offset[unpaired] <- NA
+  # Only cells with an offset carry a value: a present cell with no future cell, or one
+  # missing from climate_present_all.tsv (NA in another predictor's layer), kept its
+  # predictor value until 57ee90 (rda_offset.R and geometric_offset.R clear it too)
+  rast_offset[] <- NA
   rast_offset[present_climate_all$ID[cells$pres]] <- genetic_offset
 
   # Save offset raster
