@@ -34,6 +34,13 @@ Phase 2b (input formats):
   * 1d4be2  metadata columns 1-4 are site, sample, latitude, longitude by name.
   * 634e7c  a GWAS trait the {pheno_trait} wildcard cannot match is refused by name.
   * 899581  sNMF.ploidy other than 2 is refused (sNMF runs diploid only).
+Findings sweep (2026-12-12):
+  * 166db4  a gwas_only config whose GEA.configs list RDA parses; the RDA checks run where
+            GEA runs (TestGwasOnlyRda).
+  * a18459  gradient_forest.random_model, PreGEA.TransferGuard.enabled and
+            geometric_offset.scale follow the boolean rule; null reads as false.
+  * 59bd81  custom climate: Climate.predictors must be among Climate.custom.columns.
+  * b663a9  Filter.maf 0 is refused (plink refuses --maf 0), in TestRanges.
 """
 import os
 import shutil

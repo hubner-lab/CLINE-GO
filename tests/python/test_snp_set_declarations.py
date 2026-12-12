@@ -13,6 +13,8 @@ correctness of a declared set is decided HERE, in the resolution, and pinned by:
     climate_multivariate column;
   * TestRejects — every configuration the parser must refuse at parse time,
     rather than let mode=gea burn compute and fail at the set build;
+  * TestGwasOnlyIgnoresGeaSets — GEA sets are resolved where GEA runs, so a
+    gwas_only config that keeps them parses (e572e4);
   * TestTargets — sets are built by mode=gea / mode=gwas only, by rules that can
     produce them, under a wildcard that can never match a Shiny-saved name;
   * TestMaladaptationResolution — `snp_sets: all` = store contents + declared
