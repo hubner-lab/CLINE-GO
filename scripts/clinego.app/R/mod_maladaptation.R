@@ -593,7 +593,9 @@ mod_maladaptation_server <- function(id, project_data, snp_sets_trigger = NULL) 
                 else geometric_conditioning_note()
                 ranks_note <- if (selected_view() == "ranks")
                     paste0("Site ranks: 1 = the site with the highest predicted offset (the mean ",
-                           "over its samples in the Site offsets table); tied sites share the lower rank.")
+                           "over its samples in the Site offsets table); tied sites share the lower rank. ",
+                           "A map of more than 50 sites labels only the 10 highest and 10 lowest ",
+                           "ranks; every site keeps its dot.")
                 extra <- c(ranks_note, method_note)
                 note_id <- switch(selected_type(), forward = "offset_forward_map",
                                   reverse = "offset_reverse_map", "offset_piemap")

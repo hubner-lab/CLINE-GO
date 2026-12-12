@@ -121,6 +121,19 @@ site_offset_ranks <- function(site_offsets) {
   per_site[order(per_site$rank, per_site$site), ]
 }
 
+#' The sites the ranks map labels. Up to `all_max` sites, every one; above that a label per site
+#' covered the whole map (HordeumGBS_site, 254 sites, e72202), so only the `each_end` highest and
+#' lowest offsets among the sites drawn are labelled (a tie at either cut kept whole). Every site
+#' keeps its dot.
+#' @param rank_data data.frame with a rank column, one row per site drawn
+#' @return the rows of rank_data to label
+ranks_to_label <- function(rank_data, all_max = 50L, each_end = 10L) {
+  if (nrow(rank_data) <= all_max) return(rank_data)
+  r <- sort(rank_data$rank)
+  keep <- rank_data$rank <= r[each_end] | rank_data$rank >= r[length(r) - each_end + 1L]
+  rank_data[keep, , drop = FALSE]
+}
+
 #' Create a PieMap plot
 #' @param samples Sample metadata with site, sample, latitude, longitude
 #' @param clusters Cluster assignments per sample
@@ -209,16 +222,18 @@ create_piemap <- function(samples,
 
   if (!is.null(site_ranks)) {
     # Ranks mode: each site as its offset rank, a boxed label (legible over every part of
-    # the gradient) tied to a small dot at the site centroid. 11-400 sites, not SNPs.
+    # the gradient) tied to a small dot at the site centroid. 11-400 sites, not SNPs; above 50
+    # only the extremes are labelled (ranks_to_label()).
     rank_data <- clusters_by_pop %>%
       dplyr::select(site, longitude, latitude) %>%
       dplyr::inner_join(site_ranks[, c('site', 'rank')], by = 'site')
+    label_data <- ranks_to_label(rank_data)
     point_size <- max(0.5, 1.2 * PIE_SCALE)
     gPlot <- gPlot +
       geom_point(data = rank_data, aes(x = longitude, y = latitude),
                  shape = 21, fill = 'grey15', color = 'white',
                  size = point_size, stroke = 0.15) +
-      geom_label_repel(data = rank_data,
+      geom_label_repel(data = label_data,
                        aes(x = longitude, y = latitude, label = rank),
                        size = pop_label_size, fill = 'white', color = 'grey10',
                        label.size = 0.25, label.padding = 0.15,
@@ -228,7 +243,7 @@ create_piemap <- function(samples,
       theme_bw() +
       labs(x = NULL, y = NULL)
     pop_labels <- FALSE   # the rank replaces the site name
-    message('INFO: Using ranks mode (', nrow(rank_data), ' sites labelled)')
+    message('INFO: Using ranks mode (', nrow(rank_data), ' sites, ', nrow(label_data), ' labelled)')
   } else if (use_points) {
     # Point mode ("clear map"): tiny, barely-visible dots marking sample
     # locations only, so the raster and geography read clearly under dense

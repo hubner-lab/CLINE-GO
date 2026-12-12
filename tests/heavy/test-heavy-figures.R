@@ -54,6 +54,35 @@ test_that("plot_piemap.R's ranks map labels each site with its offset rank at it
     expect_identical(toupper(pal), c("#095786", "#AE0000"))
 })
 
+test_that("plot_piemap.R's ranks map labels only the 10 highest and 10 lowest ranks above 50 sites (e72202)", {
+    skip_if_not(dir.exists(SCRIPTS), "scripts/ not mounted")
+    d <- withr::local_tempdir()
+    f <- heavy_piemap_inputs(d)
+    # 60 one-sample sites inside the raster, offsets 60..1 so site k has rank k, except sites 50
+    # and 51, which tie (both rank 50) across the bottom cut: the tie is labelled whole.
+    n <- 60
+    meta <- data.table::data.table(site = sprintf("P%02d", seq_len(n)), sample = sprintf("S%02d", seq_len(n)),
+                                   latitude = 30.2 + 0.06 * (seq_len(n) - 1),
+                                   longitude = 34.2 + 1.6 * ((seq_len(n) - 1) %% 4) / 3)
+    cl <- data.table::data.table(sample = meta$sample, site = meta$site, C1 = 0.5, C2 = 0.3, C3 = 0.2)
+    offset <- n + 1 - seq_len(n); offset[51] <- offset[50]
+    offs <- data.table::data.table(site = meta$site, sample = meta$sample, genetic_offset = offset)
+    write_tsv(meta, f[2]); write_tsv(cl, f[3])
+    ranks <- write_tsv(offs, file.path(d, "genetic_offset_site.tsv"))
+    res <- run_wrapper("plot_piemap.R",
+                       c(f[1], "1", "Genetic Offset", f[2], f[3], "NULL", "NULL", "0.6", "TRUE", "4",
+                         f[4], f[5], "genetic_offset_piemap_ranks", "NULL", "1", "Clusters", "F",
+                         ranks), wd = d)
+    expect_identical(res$status, 0L, info = res$output)
+    expect_match(paste(res$output, collapse = "\n"), "Using ranks mode (60 sites, 21 labelled)", fixed = TRUE)
+
+    g <- qs::qread(file.path(f[5], "genetic_offset_piemap_ranks.qs"))
+    geoms <- vapply(g$layers, function(l) class(l$geom)[1], character(1))
+    expect_identical(nrow(g$layers[[which(geoms == "GeomPoint")]]$data), 60L)   # a dot per site
+    lab <- g$layers[[which(geoms == "GeomLabelRepel")]]$data
+    expect_identical(sort(lab$rank), c(1:10, 50L, 50L, 52:60))
+})
+
 test_that("plot_offset_forward.R draws one arrow per cell pair, from the sample's cell centre", {
     skip_if_not(dir.exists(SCRIPTS), "scripts/ not mounted")
     d <- withr::local_tempdir()
