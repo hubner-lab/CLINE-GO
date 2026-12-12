@@ -112,7 +112,13 @@ load_pca_covariates <- function(pca_path, k, samples_order_path = NULL, vcf_samp
         all_samples <- data.table::fread(samples_order_path, header = FALSE,
                                          colClasses = "character")$V1
         message(paste0("INFO: Full sample order: ", length(all_samples), " samples"))
-        keep_idx <- which(all_samples %in% vcf_samples)
+        # Rows in vcf_samples' order, the order every caller binds them onto (8f037d:
+        # which(all_samples %in% vcf_samples) kept the cohort's order, right only while a
+        # subset VCF keeps it, as plink --keep does).
+        keep_idx <- match(vcf_samples, all_samples)
+        if (anyNA(keep_idx))
+            stop("ERROR: VCF samples missing from the PCA sample order (", samples_order_path,
+                 "): ", paste(head(vcf_samples[is.na(keep_idx)], 5), collapse = ", "))
         cov_raw  <- cov_raw[keep_idx, ]
         message(paste0("INFO: Subsetted PCA to ", nrow(cov_raw), " rows"))
     }

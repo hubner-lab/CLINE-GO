@@ -113,9 +113,29 @@ test_that("load_pca_covariates subsets rows in DROP mode", {
                                                vcf_samples = vcf_samples))
     expect_identical(nrow(got), 3L)
     raw <- data.table::fread(p, sep = " ", header = FALSE)
-    # Positional binding is the whole point: rows must follow the ORDER of the
-    # samples_order file, not the order of vcf_samples.
+    # A subset in the cohort's order (plink --keep keeps it): the cohort's rows 2, 4, 5.
     expect_equal(got$PC1, raw[[1]][c(2, 4, 5)])
+})
+
+test_that("load_pca_covariates follows vcf_samples' order, not the cohort's (8f037d)", {
+    # Callers cbind() the covariates onto TFAM/VCF order; the cohort's order is right
+    # only while the subset keeps it.
+    d <- withr::local_tempdir()
+    p <- write_lea_pca(d, n = 6, n_pc = 5)
+    all_samples <- sprintf("ID%03d", 1:6)
+    order_file <- file.path(d, "samples_order.list")
+    writeLines(all_samples, order_file)
+    raw <- data.table::fread(p, sep = " ", header = FALSE)
+
+    got <- quiet(emmax_env$load_pca_covariates(p, 2, samples_order_path = order_file,
+                                               vcf_samples = all_samples[c(5, 2, 4)]))
+    expect_equal(got$PC1, raw[[1]][c(5, 2, 4)])
+    expect_equal(got$PC2, raw[[2]][c(5, 2, 4)])
+
+    expect_error(
+        quiet(emmax_env$load_pca_covariates(p, 2, samples_order_path = order_file,
+                                            vcf_samples = c("ID002", "ID999"))),
+        "missing from the PCA sample order.*ID999")
 })
 
 test_that("load_pca_covariates errors when rows and VCF samples disagree", {
