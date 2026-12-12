@@ -40,8 +40,8 @@ Filter:
 # LD: Linkage disequilibrium pruning
 #-----------------------------------------------------------------------------
 LD:
-  window: 100                      # Window size in kb for LD calculation
-  step: 20                         # Step size for sliding window
+  window: 100                      # Window size in SNPs (plink --indep-pairwise counts variants)
+  step: 20                         # SNPs the window moves each step
   r2: 0.2                          # R^2 threshold (keep SNPs with r^2 < this value)
 
 #-----------------------------------------------------------------------------

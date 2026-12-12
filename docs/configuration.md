@@ -59,8 +59,8 @@ LD:
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `LD.window` | Sliding window size (kb) | `100` |
-| `LD.step` | Step size (kb) | `20` |
+| `LD.window` | Sliding window size, in SNPs (plink `--indep-pairwise` counts variants, not kb) | `100` |
+| `LD.step` | SNPs the window moves each step | `20` |
 | `LD.r2` | R² threshold for pruning | `0.2` |
 
 ---
