@@ -265,7 +265,7 @@ mod_rda_details_server <- function(id, project_data, methods) {
             shiny::req(has_rda())
             safe_datatable(
                 candidates_dt(),
-                filter = "top", server = TRUE,
+                filter = "top",
                 options = list(pageLength = 25, scrollX = TRUE,
                                order = list(list(which(names(candidates_dt()) == "rank") - 1, "asc")))
             )

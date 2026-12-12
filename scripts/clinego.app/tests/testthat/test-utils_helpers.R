@@ -508,3 +508,20 @@ test_that("PreGEA recommendations show five columns, the note in a badge (D3)", 
     expect_match(out$Rule, 'title="a &lt;note&gt; &amp; more">note</span>', fixed = TRUE)
     expect_identical(nrow(recommendations_display(data.table::data.table())), 0L)
 })
+
+test_that("no safe_datatable() call passes server = (finding 3b74ee)", {
+    # safe_datatable() forwards ... to DT::datatable(), which has no `server`
+    # argument; server-side paging belongs to renderDT(). mod_rda_details.R
+    # passed it and the RDA candidates table rendered "unused argument
+    # (server = TRUE)" every time. Parsed, not grepped: calls span lines.
+    offenders <- character(0)
+    for (f in list.files(test_path("..", "..", "R"), pattern = "\\.R$", full.names = TRUE)) {
+        pd <- utils::getParseData(parse(f, keep.source = TRUE))
+        calls <- pd$parent[pd$token == "SYMBOL_FUNCTION_CALL" & pd$text == "safe_datatable"]
+        for (call_id in pd$parent[pd$id %in% calls]) {
+            args <- pd$text[pd$parent == call_id & pd$token == "SYMBOL_SUB"]
+            if ("server" %in% args) offenders <- c(offenders, basename(f))
+        }
+    }
+    expect_identical(offenders, character(0))
+})
