@@ -345,6 +345,10 @@ mod_manhattan_overlay_server <- function(id, project_data,
                 ))
             }
           }, error = function(e) {
+              # req() and validate() signal through conditions that are also
+              # errors: re-raise them, so a wait stays a wait (an empty output)
+              # instead of an error placeholder with an empty message (632b39).
+              if (inherits(e, c("shiny.silent.error", "shiny.custom.error"))) stop(e)
               # Fail soft: one bad output degrades to a placeholder instead of
               # terminating the whole Shiny session.
               warning("Manhattan overlay render failed: ", conditionMessage(e))
