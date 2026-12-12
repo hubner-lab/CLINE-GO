@@ -3080,14 +3080,17 @@ def get_predictors_list():
 
 # Resolved here, not beside resolve_snp_set_declarations(): method_traits() needs
 # get_predictors_list() above. Parse-time, so a bad declaration fails every mode.
+# GEA's sets only where GEA runs: in gwas_only the predictor list is empty, so every set
+# was refused for want of a trait, in every mode (e572e4); there they are ignored, like
+# GEA.configs itself.
 SNP_SET_DECL = {}
-if GEA_CONFIGS:
+if GEA_RUNS:
     SNP_SET_DECL.update(resolve_snp_set_declarations(
         "GEA", _assoc.get('snp_sets'), _assoc.get('configs', []), GEA_CONFIGS, GEA_METHODS,
         lambda m: method_traits("GEA", m),
         CLUMPING_DISTANCE if CLUMPING_DISTANCE_MODE == 'fixed' else CLUMPING_DISTANCE_MODE,
         CLUMPING_LD_RULE, CLUMPING_LD_DECAY_GROUP, O.get('ld_decay_table', 'NULL')))
-elif _assoc.get('snp_sets'):
+elif not GEA_CONFIGS and _assoc.get('snp_sets'):
     raise ValueError("GEA.snp_sets is declared but GEA.configs is empty")
 if GWAS_CONFIGS:
     SNP_SET_DECL.update(resolve_snp_set_declarations(

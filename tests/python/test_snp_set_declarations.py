@@ -295,6 +295,37 @@ class TestRejects(unittest.TestCase):
         self.assertIn("GWAS.snp_sets is declared but GWAS.configs is empty", str(cm.exception))
 
 
+class TestGwasOnlyIgnoresGeaSets(unittest.TestCase):    # e572e4
+    """GEA.snp_sets are resolved where GEA runs. In gwas_only the predictor list is empty,
+    so every GEA set used to be refused for want of a trait, in every mode."""
+
+    NO_RDA = [{"method": "EMMAX", "adjust": "bonf", "threshold": "0.05"},
+              {"method": "LFMM", "adjust": "bonf", "threshold": "0.05"}]
+
+    def cfg(self, regime, gea_configs):
+        cfg = H.make_config(Regime__mode=regime)
+        cfg["GEA"]["configs"] = gea_configs
+        cfg["GEA"]["snp_sets"] = [{"name": "ovl", "strategy": "Cross-method"}]
+        cfg["GWAS"]["snp_sets"] = [{"name": "g"}]
+        return cfg
+
+    def test_gwas_only_ignores_gea_sets_and_keeps_gwas_sets(self):
+        ns = H.load(self.cfg("gwas_only", self.NO_RDA))
+        self.assertFalse(ns["GEA_RUNS"])
+        self.assertEqual(sorted(ns["SNP_SET_DECL"]), ["gwas.g"])
+
+    def test_standard_still_resolves_gea_sets(self):
+        ns = H.load(self.cfg("standard", self.NO_RDA))
+        self.assertEqual(sorted(ns["SNP_SET_DECL"]), ["gea.ovl", "gwas.g"])
+
+    def test_sets_without_gea_configs_are_still_refused(self):
+        for regime in ("standard", "gwas_only"):
+            with self.subTest(regime=regime):
+                with self.assertRaisesRegex(ValueError,
+                                            "GEA.snp_sets is declared but GEA.configs is empty"):
+                    H.load(self.cfg(regime, []))
+
+
 class TestTargets(unittest.TestCase):
 
     @classmethod
