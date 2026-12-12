@@ -11,6 +11,8 @@ Five assertion families, each with a failure mode the R suites cannot reach:
   * TestTargetsAreProducible — every path ``get_targets(mode)`` returns matches
     some rule's ``output:``. An orphaned target is a ``MissingRule`` error today,
     raised by Snakemake only when someone runs that mode.
+    TestTargetsComeFromIncludedFiles — the same, counting only the rule files the
+    Snakefile's ``if … include:`` gates admit under the config (882f41).
   * TestTargetSetShape — no duplicates, nothing outside ``{PROJECT}_results/``.
   * TestRegimeGating / TestNumericSpellingIsStable — two invariants that already
     hold and are worth pinning: ``gwas_only`` must not reach climate, and a
@@ -30,9 +32,21 @@ Five assertion families, each with a failure mode the R suites cannot reach:
 
 The harness that makes all of this possible is documented in _smk_harness.py.
 """
+import os
+import re
 import unittest
 
 import _smk_harness as H
+
+_INCLUDE = re.compile(r'(?m)^(?:if (?P<cond>.+):\n\s+)?include: "workflow/rules/(?P<file>[^"]+)"')
+
+
+def snakefile_includes(ns):
+    """The rule files the Snakefile includes under this config, its `if` gates evaluated."""
+    with open(os.path.join(H.REPO_ROOT, "Snakefile")) as handle:
+        text = handle.read()
+    return {m.group("file") for m in _INCLUDE.finditer(text)
+            if m.group("cond") is None or eval(m.group("cond"), ns)}
 
 FILED = ("filed in docs/pipeline_improvement_requests.md — config accepted at "
          "parse time, rejected (or silently ignored) at run time")
@@ -75,6 +89,38 @@ class TestTargetsAreProducible(_Loaded):
     def test_unknown_mode_is_rejected(self):
         with self.assertRaises(ValueError):
             H.targets(self.ns, "not_a_mode")
+
+
+class TestTargetsComeFromIncludedFiles(unittest.TestCase):    # 882f41
+    """The harness reads every .smk file whatever the Snakefile's gates, so a target whose
+    only rule sits in a file the Snakefile leaves out passed TestTargetsAreProducible:
+    mode=gea_x_gwas asked a GEA-only (or a standard GWAS-only) project for pairwise tables
+    from gea_x_gwas.smk, which was included only with both sources."""
+
+    CASES = {"gea_only": {"GWAS__configs": []},
+             "gwas_without_gea": {"GEA__configs": []},
+             "gwas_only": {"Regime__mode": "gwas_only"},
+             "both": {}}
+
+    def test_every_target_has_a_rule_in_an_included_file(self):
+        for case, overrides in self.CASES.items():
+            ns = H.load(H.make_config(project_name=f"incl_{case}", **overrides))
+            H.save_snp_set(ns["PROJECT"], "curated")
+            included = snakefile_includes(ns)
+            self.assertIn("gea_x_gwas.smk", included)
+            patterns = [rx for rx, smk, _rule in H.producible_patterns(ns) if smk in included]
+            for mode in H.MODES:
+                try:
+                    targets = H.targets(ns, mode)
+                except ValueError:
+                    continue                # a mode this config cannot run, refused by name
+                with self.subTest(case=case, mode=mode):
+                    orphans = sorted(t for t in targets if not any(rx.match(t) for rx in patterns))
+                    self.assertEqual(orphans, [])
+
+    def test_left_out_without_either_source(self):
+        ns = H.load(H.make_config(GEA__configs=[], GWAS__configs=[]))
+        self.assertNotIn("gea_x_gwas.smk", snakefile_includes(ns))
 
 
 class TestOffsetMapCompanions(_Loaded):

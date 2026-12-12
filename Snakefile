@@ -17,7 +17,10 @@ if GWAS_CONFIGS:
     include: "workflow/rules/gwas.smk"
 if ASSOC_SOURCES:
     include: "workflow/rules/_assoc_downstream.smk"
-if GWAS_CONFIGS and GEA_CONFIGS:
+# The pairwise trait overlap runs on either source alone, the Miami plot on both; the file
+# gates each rule itself. Requiring both here stopped mode=gea_x_gwas at DAG build for a
+# GEA-only project (882f41).
+if GEA_RUNS or GWAS_CONFIGS:
     include: "workflow/rules/gea_x_gwas.smk"
 include: "workflow/rules/maladaptation.smk"
 include: "workflow/rules/summary.smk"
