@@ -95,6 +95,19 @@ Shiny.addCustomMessageHandler("plot_rearm", function(msg) {
     delete wrap.dataset.revealFallback;   // re-arm max-timeout fallback
 });
 
+// plot_shapes — replace a Manhattan overlay's shapes (region rectangles and
+// threshold lines) without a re-render. Receives: { id: "<ns>overlay", shapes: [...] }
+// Only a plot Plotly has drawn takes the relayout: a project switch fires the
+// shape observers of overlays on tabs not visited yet, whose divs hold no plot,
+// and Plotly.relayout on such a div throws "Cannot read properties of undefined
+// (reading '_guiEditing')" (finding e2b236). That plot draws the current shapes
+// itself when it renders.
+Shiny.addCustomMessageHandler("plot_shapes", function(msg) {
+    var gd = document.getElementById(msg.id);
+    if (!gd || !gd._fullLayout || typeof Plotly === "undefined") return;
+    Plotly.relayout(gd, {shapes: msg.shapes || []});
+});
+
 Shiny.addCustomMessageHandler("config_dirty_update", function(msg) {
     var sid  = msg.sidebar_id;
     var n    = msg.dirty_count;

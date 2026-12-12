@@ -409,8 +409,13 @@ mod_manhattan_overlay_server <- function(id, project_data,
             combined_shapes <- c(region_shapes,
                                  build_threshold_lines(is_miami, thr_y, co))
 
-            plotly::plotlyProxy("overlay", session) |>
-                plotly::plotlyProxyInvoke("relayout", list(shapes = combined_shapes))
+            # Through plot_shapes (config-dirty.js), which relayouts only a plot
+            # Plotly has drawn. A project switch fires this observer for overlays
+            # on tabs not visited yet, whose divs hold no plot; plotlyProxy's
+            # relayout on one threw "reading '_guiEditing'" (e2b236). Such a plot
+            # draws the current shapes itself when it renders.
+            session$sendCustomMessage("plot_shapes",
+                                      list(id = ns("overlay"), shapes = combined_shapes))
         }, ignoreInit = TRUE, ignoreNULL = FALSE)
 
         # ── Re-arm overlay on project switch ─────────────────────────────────
