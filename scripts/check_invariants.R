@@ -139,6 +139,11 @@ for (mod in MODULES) {
     }
 
     # The real p-value tables: one column per trait, every cell a p-value.
+    # tested_snpids collects every SNP any method of this module TESTED: the
+    # universe the sig tables' overlap_snps may name. selected_snps.tsv is the
+    # cross-method consensus, so a method's significant SNP outside it is still
+    # a SNP of this run (finding 771c3e: 97 such flags on HordeumGBS).
+    tested_snpids <- character(0)
     for (f in Sys.glob(mod_tbl(mod, "methods", "*", "*_pvalues_K*.tsv"))) {
         if (grepl("_sig_snps_|_wza_", basename(f))) next
         tb <- read_tsv(f)
@@ -155,6 +160,9 @@ for (mod in MODULES) {
         if ("chr" %in% names(tb)) {
             canonical_chr <- union(canonical_chr, unique(as.character(tb$chr)))
         }
+        if ("SNPID" %in% names(tb)) {
+            tested_snpids <- union(tested_snpids, as.character(tb$SNPID))
+        }
     }
 
     # Per-method significant-SNP tables: the overlap_traits / overlap_snps
@@ -164,7 +172,8 @@ for (mod in MODULES) {
     for (f in Sys.glob(mod_tbl(mod, "methods", "*", "*_sig_snps_*.tsv"))) {
         tb <- read_tsv(f)
         if (is.null(tb)) next
-        add(check_sig_snp_overlaps(tb, known_snpids = if (!is.null(sel)) sel$SNPID else NULL,
+        add(check_sig_snp_overlaps(tb,
+                                   known_snpids = if (length(tested_snpids) > 0) tested_snpids else NULL,
                                    table_name = file.path(mod, "methods", basename(f))))
         if (all(c("SNPID", "pvalue") %in% names(tb))) {
             sig_pool[[f]] <- tb[, .(SNPID = as.character(SNPID),
