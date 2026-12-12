@@ -8,7 +8,7 @@ Pinned, one class per finding:
   * 99f9ed  counts are integers: a fraction or a boolean is refused, never truncated;
             an integral float or numeric string ("7.0", '10') passes, and the value
             that reaches paths and shell stays as written.
-  * 74f9f7  Filter.maf in [0, 0.5], snp_miss / sample_miss / relatedness and LD.r2 in
+  * 74f9f7  Filter.maf in (0, 0.5] (0: b663a9), snp_miss / sample_miss / relatedness and LD.r2 in
             [0, 1] (the app sidebar's bounds); the work-dir tag is unchanged.
   * 173795  a boolean is a YAML bool, 0/1 or an explicit word: 'off' is false, and any
             other word is refused (it used to read as true).
@@ -103,11 +103,18 @@ class TestRanges(unittest.TestCase):            # 74f9f7
             load(Filter__maf=True)
 
     def test_bounds_are_inclusive(self):
-        for overrides in ({"Filter__maf": 0}, {"Filter__snp_miss": 1}, {"LD__r2": 1},
+        for overrides in ({"Filter__snp_miss": 1}, {"LD__r2": 1},
                           {"LD__r2": 0}, {"Filter__relatedness": 0},
                           {"Filter__maf": 0.5, "sNMF__imputed_maf": 0.1}):
             with self.subTest(overrides=overrides):
                 load(**overrides)
+
+    def test_maf_zero_is_refused(self):             # b663a9: plink refuses --maf 0
+        for value in (0, 0.0, "0"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, r"filter.maf must be above 0.*--maf 0"):
+                    load(Filter__maf=value)
+        self.assertEqual(load(Filter__maf=0.001)["MAF"], 0.001)
 
     def test_path_tags_keep_the_written_values(self):
         ns = load()

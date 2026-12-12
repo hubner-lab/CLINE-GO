@@ -213,6 +213,11 @@ VCF_BASE = get_vcf_basename(VCF_RAW)
 # 0.5 and --geno/--mind as fractions; a value outside used to parse, and maf = -1 even
 # named the working directory (_work/maf-1_...).
 MAF = config['Filter']['maf']; check_float(MAF, 'filter.maf', low=0, high=0.5)
+# plink refuses --maf 0 ("too small (must be > 0)"), which stopped filter_vcf after the sample
+# filters had run (b663a9). The app's input starts at 0.01, its step, so 0.05 stays on-step.
+if float(MAF) == 0:
+    raise ValueError("filter.maf must be above 0, got: 0 (plink refuses --maf 0). To keep every "
+                     "polymorphic site, set it at or below 1 / (2 x samples).")
 MISS = config['Filter']['snp_miss']; check_float(MISS, 'filter.snp_miss', low=0, high=1)
 SAMPLE_MISS = _cfg('Filter', 'sample_miss', 0.5); check_float(SAMPLE_MISS, 'filter.sample_miss', low=0, high=1)
 

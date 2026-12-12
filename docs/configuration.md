@@ -42,7 +42,7 @@ Filter:
 
 | Parameter | Description | Default |
 |-----------|-------------|---------|
-| `Filter.maf` | Minor allele frequency threshold | `0.05` |
+| `Filter.maf` | Minor allele frequency threshold, above 0 (plink refuses `--maf 0`) and at most 0.5 | `0.05` |
 | `Filter.snp_miss` | Max SNP missingness (fraction) | `0.1` |
 | `Filter.sample_miss` | Max sample missingness (fraction) | `0.5` |
 

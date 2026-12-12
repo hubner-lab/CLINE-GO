@@ -75,8 +75,8 @@ config_schema <- function() {
         # rarely-touched knob. LD Pruning is a subsection within SNP Filtering.
         s("Filter.maf",         "Minor allele freq",  "processing", NULL,
           "numeric", TRUE, group = "SNP Filtering",
-          min = 0, max = 0.5, step = 0.01,
-          help = "Minimum MAF threshold (e.g. 0.05)"),
+          min = 0.01, max = 0.5, step = 0.01,
+          help = "Minimum MAF threshold (e.g. 0.05), above 0: plink refuses 0"),
         s("Filter.snp_miss",    "SNP missingness",    "processing", NULL,
           "numeric", TRUE, group = "SNP Filtering",
           min = 0, max = 1, step = 0.01,
