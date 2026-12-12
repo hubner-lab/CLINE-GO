@@ -150,7 +150,7 @@ GEA:
   #                                # GEA tab; built by mode=gea as _intermediate/snp_sets/gea.<name>/.
   #                                # Saving a set in the app shows the block that reproduces it.
   #                                # Full grammar: the configuration reference on the site
-  #                                # (documentation/manual/configuration.md, https://cline-go.readthedocs.io/).
+  #                                # (documentation/manual/configuration.md, https://hubner-lab.github.io/CLINE-GO/).
   #   - name: default              # each method's own GEA.configs rule, every column, Union
   #   - name: strict
   #     threshold_type: bonf       # bonf | qval | top | custom, applied to every cell
