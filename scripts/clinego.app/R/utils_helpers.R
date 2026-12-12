@@ -125,6 +125,19 @@ tab_to_mode <- function(tab) {
     )
 }
 
+#' Trait columns of one method's p-value table: the per-method tabs' trait choices.
+#'
+#' The union over every method put RDA (whose one trait is climate_multivariate)
+#' on bio_1, a trait it never tested (09e392).
+#' @param pvalues named list of per-method p-value tables
+#' @param method the active method's name
+#' @noRd
+method_trait_names <- function(pvalues, method) {
+    dt <- if (length(method) == 1 && !is.na(method)) pvalues[[method]] else NULL
+    if (is.null(dt)) return(character(0))
+    sort(setdiff(names(dt), c("SNPID", "chr", "pos", "n_snps", "mean_maf")))
+}
+
 #' Safe DT rendering with "no data" message fallback
 #' @noRd
 safe_datatable <- function(dt, ..., options = list()) {

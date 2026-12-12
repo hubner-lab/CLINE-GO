@@ -525,3 +525,17 @@ test_that("no safe_datatable() call passes server = (finding 3b74ee)", {
     }
     expect_identical(offenders, character(0))
 })
+
+test_that("per-method trait choices are the active method's own traits (finding 09e392)", {
+    pv <- list(
+        EMMAX = data.table::data.table(SNPID = "1:1", chr = "1", pos = 1L, bio_2 = 0.1, bio_1 = 0.2),
+        RDA   = data.table::data.table(SNPID = "1:1", chr = "1", pos = 1L, climate_multivariate = 0.3),
+        WZA   = data.table::data.table(SNPID = "w1", chr = "1", pos = 1L, n_snps = 4L,
+                                       mean_maf = 0.2, bio_1 = 0.4))
+    expect_identical(method_trait_names(pv, "EMMAX"), c("bio_1", "bio_2"))
+    expect_identical(method_trait_names(pv, "RDA"), "climate_multivariate")
+    expect_identical(method_trait_names(pv, "WZA"), "bio_1")
+    expect_identical(method_trait_names(pv, "LFMM"), character(0))
+    expect_identical(method_trait_names(pv, NULL), character(0))
+    expect_identical(method_trait_names(list(), "EMMAX"), character(0))
+})

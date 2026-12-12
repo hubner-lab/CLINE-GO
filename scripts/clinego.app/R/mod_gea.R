@@ -548,19 +548,26 @@ mod_gea_server <- function(id, project_data, run_trigger = NULL, module = MOD_GE
             do.call(bslib::navset_card_underline, c(list(id = ns("method_tab")), panels))
         })
 
-        # Per-method trait selector UI — uses all trait names so user can view any
-        # trait regardless of current threshold (useful for QC / comparison)
+        # Per-method trait selector UI — every trait the ACTIVE method tested, whatever
+        # the current threshold (useful for QC / comparison); the current trait is kept
+        # when the method has it (09e392)
+        per_method_traits <- shiny::reactive(
+            method_trait_names(all_method_pvalues(), active_method()))
+
         output$per_method_trait_ui <- shiny::renderUI({
-            tr <- all_trait_names_rv()
+            tr <- per_method_traits()
             if (length(tr) == 0) return(NULL)
+            cur <- shiny::isolate(input$per_method_trait)
             lab_input_width(shiny::selectInput(ns("per_method_trait"), "Trait",
-                               choices = tr, selected = tr[1]), 200)
+                               choices = tr, selected = if (isTRUE(cur %in% tr)) cur else tr[1]),
+                            200)
         })
 
         per_method_trait <- dedupe_reactive(shiny::reactive({
-            tr <- all_trait_names_rv()
+            tr <- per_method_traits()
             if (length(tr) == 0) return(NULL)
-            input$per_method_trait %||% tr[1]
+            cur <- input$per_method_trait
+            if (isTRUE(cur %in% tr)) cur else tr[1]
         }))
 
         # Deduped: both resolve twice on a cold tab -- first the `%||%` fallback,
