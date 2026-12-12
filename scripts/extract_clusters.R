@@ -1,6 +1,7 @@
 library(LEA)
 library(dplyr)
 library(data.table)
+source("/pipeline/scripts/R/utils/snmf_project.R")
 
 args = commandArgs(trailingOnly=TRUE)
 #################################
@@ -11,7 +12,7 @@ OUTPUT = args[4]
 #################################
 
 # Load SNMF project
-snmf_res <- load.snmfProject(SNMF_PROJECT)
+snmf_res <- load_snmf_project(SNMF_PROJECT)
 
 # Load samples info
 samples.df <- fread(SAMPLES,

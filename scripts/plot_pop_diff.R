@@ -7,6 +7,7 @@ library(scattermore)
 
 source("/pipeline/scripts/R/utils/theme_clinego.R")
 source("/pipeline/scripts/R/utils/scattermore_threads.R")
+source("/pipeline/scripts/R/utils/snmf_project.R")
 
 args = commandArgs(trailingOnly=TRUE)
 #################################
@@ -22,7 +23,7 @@ OUT_SVG <- sub("\\.png$", ".svg", OUT_PNG)
 OUT_QS  <- file.path(INTER_DIR, sub("\\.png$", ".qs", basename(OUT_PNG)))
 
 # Load SNMF project
-snmf_res <- load.snmfProject(SNMF_PROJECT)
+snmf_res <- load_snmf_project(SNMF_PROJECT)
 
 # Population differentiation tests
 p <- snmf.pvalues(snmf_res,

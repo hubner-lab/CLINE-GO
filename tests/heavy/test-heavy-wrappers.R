@@ -320,6 +320,35 @@ test_that("cross_entropy_table.R lists every K and run, and marks the run extrac
     }
 })
 
+test_that("an sNMF project copied elsewhere is read from its own runs (e4b416)", {
+    # LEA stores projDir as an absolute path and load.snmfProject() rebuilds every run's
+    # path from it, so a moved project failed and a copied tree read its source's runs.
+    # load_snmf_project() (scripts/R/utils/snmf_project.R) re-roots a temporary copy.
+    skip_if_not(dir.exists(SCRIPTS), "scripts/ not mounted")
+    suppressPackageStartupMessages(library(LEA))
+    d <- withr::local_tempdir()
+    src <- file.path(d, "src"); dir.create(src)
+    proj <- heavy_snmf_project(src)
+    before <- file.path(d, "before.tsv")
+    res <- run_wrapper("cross_entropy_table.R", c(proj, "2", "3", before))
+    expect_identical(res$status, 0L, info = paste(res$output, collapse = "\n"))
+
+    # Copy the project, then remove the source's runs: only the copy's own runs remain.
+    cp <- file.path(d, "copy"); dir.create(cp)
+    expect_true(all(file.copy(list.files(src, full.names = TRUE), cp, recursive = TRUE)))
+    unlink(file.path(src, "t.snmf"), recursive = TRUE)
+    copied <- file.path(cp, "t.snmfProject")
+    stored <- readLines(copied)
+    # plain LEA opens the source's path (R warns "cannot open file" before the error)
+    expect_error(suppressWarnings(cross.entropy(load.snmfProject(copied), K = 2)))
+
+    after <- file.path(d, "after.tsv")
+    res <- run_wrapper("cross_entropy_table.R", c(copied, "2", "3", after))
+    expect_identical(res$status, 0L, info = paste(res$output, collapse = "\n"))
+    expect_identical(readLines(after), readLines(before))
+    expect_identical(readLines(copied), stored)                      # the project file is untouched
+})
+
 test_that("tracy_widom_table.R gives LEA's tracy.widom() of a pcaProject, number for number", {
     # Release 4b (6bf499). The table runs LEA's C routine on a copy of the eigenvalues
     # file; the reference is LEA's public method on the pcaProject that wrote it.

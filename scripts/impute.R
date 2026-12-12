@@ -1,6 +1,7 @@
 
 library(LEA)
 library(dplyr)
+source("/pipeline/scripts/R/utils/snmf_project.R")
 args = commandArgs(trailingOnly=TRUE)
 ######################
 SNMF = args[1]      # path to snmfProject
@@ -19,7 +20,7 @@ if (!has_missing) {
     message('INFO: No missing genotypes (see ', NMISSING, ') -- skipping LEA::impute(), copying LFMM as-is')
     file.copy(from = LFMM, to = OUTPUT, overwrite = TRUE)
 } else {
-    project = load.snmfProject(SNMF)
+    project = load_snmf_project(SNMF)
     # Select the run with the lowest cross-entropy value
     Entropy.best = which.min(cross.entropy(project, K = Kbest))
     # Impute the missing genotypes

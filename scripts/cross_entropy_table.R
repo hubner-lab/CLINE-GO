@@ -14,6 +14,7 @@ suppressPackageStartupMessages({
     library(LEA)
     library(data.table)
 })
+source("/pipeline/scripts/R/utils/snmf_project.R")
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) != 4L)
@@ -26,7 +27,7 @@ K_END        <- as.integer(args[3])
 OUT_TSV      <- args[4]
 ################################################################################
 
-snmf_res <- load.snmfProject(SNMF_PROJECT)
+snmf_res <- load_snmf_project(SNMF_PROJECT)
 
 out <- rbindlist(lapply(K_START:K_END, function(K) {
     ce <- as.numeric(cross.entropy(snmf_res, K = K))

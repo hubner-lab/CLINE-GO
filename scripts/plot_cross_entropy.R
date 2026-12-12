@@ -5,6 +5,7 @@ library(tibble)
 library(qs)
 
 source("/pipeline/scripts/R/utils/theme_clinego.R")
+source("/pipeline/scripts/R/utils/snmf_project.R")
 
 args = commandArgs(trailingOnly=TRUE)
 #################################
@@ -20,7 +21,7 @@ OUT_SVG <- sub("\\.png$", ".svg", OUT_PNG)
 OUT_QS  <- file.path(INTER_DIR, sub("\\.png$", ".qs", basename(OUT_PNG)))
 
 # Load SNMF project
-snmf_res <- load.snmfProject(SNMF_PROJECT)
+snmf_res <- load_snmf_project(SNMF_PROJECT)
 
 # Calculate cross-entropy for each K (the numbers, every run: cross_entropy_table.R)
 message(paste0("INFO: Run Cross Entropy test on K", K_START, '-', K_END))
