@@ -89,17 +89,7 @@ for (i in seq_len(nrow(genes_by_region))) {
 # Per-trait summary files
 if (length(all_results) > 0) {
     combined <- rbindlist(all_results)
-    for (trait in unique(combined$trait)) {
-        trait_rows <- combined[trait == trait]
-        if (nrow(trait_rows) > 0) {
-            summary_file <- file.path(TABLES_DIR, trait,
-                                       paste0('Enrichment_', trait, '_summary.tsv'))
-            fwrite(trait_rows, summary_file, sep = '\t')
-            message(paste0('INFO: Trait ', trait, ': ',
-                           uniqueN(trait_rows$region_id), ' regions, ',
-                           nrow(trait_rows), ' terms'))
-        }
-    }
+    write_trait_summaries(combined, TABLES_DIR)
     message(paste0('INFO: Complete: ', result_counter, ' regions with enrichment'))
 } else {
     message('WARNING: No regions had significant enrichment')

@@ -193,6 +193,23 @@ test_that("save_enrichment_result writes the documented column order", {
     expect_identical(unique(back$trait), "bio_1")
 })
 
+test_that("write_trait_summaries gives each trait its own rows (c51fd7)", {
+    # combined[trait == trait] compared the column with itself: every summary held
+    # every trait's rows.
+    d <- withr::local_tempdir()
+    combined <- data.table::data.table(
+        region_id = c("1_100-200_bio_1", "1_100-200_bio_1", "2_300-400_bio_12"),
+        trait     = c("bio_1", "bio_1", "bio_12"),
+        GO_id     = c("GO:0008150", "GO:0003674", "GO:0005575"))
+    quiet(write_trait_summaries(combined, d))
+
+    for (tr in c("bio_1", "bio_12")) {
+        back <- data.table::fread(file.path(d, tr, paste0("Enrichment_", tr, "_summary.tsv")))
+        expect_identical(unique(back$trait), tr)
+        expect_identical(back$GO_id, combined[trait == tr, GO_id])
+    }
+})
+
 test_that("get_go_descriptions attaches nothing to the search path", {
     # It used to call library(GO.db) at run time, which also attaches
     # AnnotationDbi and masks dplyr::select() for everything sourced later —

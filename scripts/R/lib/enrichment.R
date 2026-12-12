@@ -226,3 +226,21 @@ save_enrichment_result <- function(result, tables_dir, intermediate_dir) {
 
     invisible(result_dt)
 }
+
+# Per-trait summaries: Enrichment_<trait>_summary.tsv under <tables_dir>/<trait>/, each with
+# its own trait's rows. The loop variable must not be called `trait`: data.table read
+# combined[trait == trait] as the column against itself, and every summary held every
+# trait's rows (c51fd7).
+#
+# @param combined   rbindlist of save_enrichment_result() tables (column `trait`)
+# @param tables_dir base tables directory (per-trait subdirs created inside)
+write_trait_summaries <- function(combined, tables_dir) {
+    for (tr in unique(combined$trait)) {
+        trait_rows <- combined[trait == tr]
+        dir.create(file.path(tables_dir, tr), recursive = TRUE, showWarnings = FALSE)
+        summary_file <- file.path(tables_dir, tr, paste0("Enrichment_", tr, "_summary.tsv"))
+        data.table::fwrite(trait_rows, summary_file, sep = "\t")
+        message(paste0("INFO: Trait ", tr, ": ", data.table::uniqueN(trait_rows$region_id),
+                       " regions, ", nrow(trait_rows), " terms"))
+    }
+}
